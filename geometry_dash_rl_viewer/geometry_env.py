@@ -9,7 +9,8 @@ from gymnasium import spaces
 class GeometryDashEnv(gym.Env):
     metadata = {"render_modes": ["ansi"]}
 
-    def __init__(self, reward_mode="sparse", obstacles=None, max_steps=350):
+    def __init__(self, reward_mode="sparse", obstacles=None, max_steps=350,
+                 progress_coef=0.01, reference_distance=None):
         super().__init__()
         if reward_mode not in ("sparse", "shaped"):
             raise ValueError("reward_mode must be sparse or shaped")
@@ -19,11 +20,17 @@ class GeometryDashEnv(gym.Env):
         self.jump_speed = 0.37
         self.level_end = 25.0
         self.max_steps = max_steps
+        # Shaped reward = progress_coef * (distance advanced this step / reference_distance).
+        # Default reference distance is the whole level, so total shaping over a level is
+        # at most progress_coef (small vs. the +/-1 terminal reward).
+        self.progress_coef = progress_coef
+        self.reference_distance = reference_distance or self.level_end
         # (front position, obstacle width, obstacle height) in abstract units
         self.obstacles = obstacles or [(6.0, 0.7, 0.6), (12.0, 0.7, 0.6), (18.0, 0.7, 0.6)]
         self.action_space = spaces.Discrete(2)  # 0=wait, 1=jump if grounded
+        # [height, vertical velocity, grounded, dist1, height1, dist2, height2]
         # [player height, vertical velocity, grounded, next two obstacle distances/widths/heights]
-        self.observation_space = spaces.Box(-np.inf, np.inf, shape=(9,), dtype=np.float32)
+        self.observation_space = spaces.Box(-np.inf, np.inf, shape=(7,), dtype=np.float32)
         self.x = self.y = self.vy = 0.0
         self.steps = 0
 
@@ -32,9 +39,9 @@ class GeometryDashEnv(gym.Env):
                     if pos + width >= self.x]
         features = []
         for pos, width, height in upcoming[:2]:
-            features += [(pos - self.x) / 25.0, width, height]
-        while len(features) < 6:
-            features += [1.0, 0.0, 0.0]
+            features += [(pos - self.x) / 25.0, height]
+        while len(features) < 4:    # no obstacle left: far away, zero height
+            features += [1.0, 0.0]
         return np.asarray([self.y, self.vy, float(self.y <= 0.0)] + features,
                           dtype=np.float32)
 
@@ -63,7 +70,7 @@ class GeometryDashEnv(gym.Env):
         truncated = bool(self.steps >= self.max_steps and not terminated)
         reward = 1.0 if success else -1.0 if collided else 0.0
         if self.reward_mode == "shaped" and not terminated:
-            reward += 0.01 * (self.speed / self.speed)  # fixed reference distance = speed
+            reward += self.progress_coef * (self.speed / self.reference_distance)  
         info = {"progress": min(self.x / self.level_end, 1.0),
                 "success": success, "collision": collided, "steps": self.steps}
         return self._obs(), float(reward), terminated, truncated, info
