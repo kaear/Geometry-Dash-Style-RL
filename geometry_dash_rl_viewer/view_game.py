@@ -3,14 +3,14 @@
 Run from this directory:
     python view_game.py --mode manual
     python view_game.py --mode heuristic
-    python view_game.py --mode ppo --model models/ppo_fixed_level.zip
+    python view_game.py --mode ppo
 """
 import argparse
-import math
 from pathlib import Path
 
 import pygame
 from geometry_env import GeometryDashEnv
+from smoke_test import heuristic_action
 
 WIDTH, HEIGHT = 1000, 410
 GROUND_Y = 310
@@ -31,10 +31,7 @@ def choose_action(mode, env, observation, model, keys):
     if mode == 'random':
         return int(env.action_space.sample())
     if mode == 'heuristic':
-        # The same simple jump-timing heuristic used in smoke_test.py.
-        next_dist = float(observation[3]) * 25.0
-        grounded = bool(observation[2] > 0.5)
-        return int(grounded and 1.5 < next_dist < 2.7)
+        return heuristic_action(observation)
     action, _ = model.predict(observation, deterministic=True)
     return int(action)
 
@@ -42,19 +39,25 @@ def choose_action(mode, env, observation, model, keys):
 def main():
     parser = argparse.ArgumentParser(description='Geometry Dash RL live viewer')
     parser.add_argument('--mode', choices=['manual', 'random', 'heuristic', 'ppo'], default='manual')
-    parser.add_argument('--model', default='models/ppo_fixed_level.zip')
+    parser.add_argument('--model', default='models/ppo_fixed_level_v2.zip')
     parser.add_argument('--fps', type=int, default=45, help='Simulation steps per second, 1-240')
     parser.add_argument('--reward-mode', choices=['sparse', 'shaped'], default='sparse')
     args = parser.parse_args()
     if not (1 <= args.fps <= 240):
         parser.error('--fps must be between 1 and 240')
 
+    env = GeometryDashEnv(reward_mode=args.reward_mode)
     model = None
     if args.mode == 'ppo':
         if not Path(args.model).exists():
             parser.error(f'PPO checkpoint not found: {args.model}  (run python train_ppo.py first)')
         from stable_baselines3 import PPO
         model = PPO.load(args.model, device='cpu')
+        if model.observation_space != env.observation_space:
+            parser.error(
+                f'checkpoint expects observations with shape {model.observation_space.shape}; '
+                f'environment provides {env.observation_space.shape}'
+            )
 
     pygame.init()
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
@@ -62,7 +65,6 @@ def main():
     clock = pygame.time.Clock()
     font = pygame.font.SysFont('arial', 20)
     small = pygame.font.SysFont('arial', 15)
-    env = GeometryDashEnv(reward_mode=args.reward_mode)
     obs, info = env.reset(seed=0)
     wins, attempts, steps = 0, 1, 0
     paused, finished = False, False

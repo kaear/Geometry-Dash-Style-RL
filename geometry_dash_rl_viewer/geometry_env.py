@@ -29,7 +29,6 @@ class GeometryDashEnv(gym.Env):
         self.obstacles = obstacles or [(6.0, 0.7, 0.6), (12.0, 0.7, 0.6), (18.0, 0.7, 0.6)]
         self.action_space = spaces.Discrete(2)  # 0=wait, 1=jump if grounded
         # [height, vertical velocity, grounded, dist1, height1, dist2, height2]
-        # [player height, vertical velocity, grounded, next two obstacle distances/widths/heights]
         self.observation_space = spaces.Box(-np.inf, np.inf, shape=(7,), dtype=np.float32)
         self.x = self.y = self.vy = 0.0
         self.steps = 0
@@ -70,7 +69,7 @@ class GeometryDashEnv(gym.Env):
         truncated = bool(self.steps >= self.max_steps and not terminated)
         reward = 1.0 if success else -1.0 if collided else 0.0
         if self.reward_mode == "shaped" and not terminated:
-            reward += self.progress_coef * (self.speed / self.reference_distance)  
+            reward += self.progress_coef * (self.speed / self.reference_distance)
         info = {"progress": min(self.x / self.level_end, 1.0),
                 "success": success, "collision": collided, "steps": self.steps}
         return self._obs(), float(reward), terminated, truncated, info

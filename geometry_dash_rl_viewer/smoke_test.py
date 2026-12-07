@@ -1,6 +1,11 @@
 """Verify Gymnasium API and run random + simple heuristic baselines."""
-from stable_baselines3.common.env_checker import check_env
 from geometry_env import GeometryDashEnv
+
+
+def heuristic_action(observation):
+    grounded = observation[2] > 0.5
+    distance = observation[3] * 25.0
+    return int(grounded and 1.5 < distance < 2.7)
 
 
 def play(env, mode, episodes=20):
@@ -12,10 +17,7 @@ def play(env, mode, episodes=20):
             if mode == "random":
                 action = env.action_space.sample()
             else:
-                # Starter heuristic: jump shortly before the next spike.
-                grounded = observation[2] > 0.5
-                distance = observation[3] * 25.0
-                action = int(grounded and 1.5 < distance < 2.7)
+                action = heuristic_action(observation)
             observation, reward, terminated, truncated, info = env.step(action)
             done = terminated or truncated
         successes += int(info["success"])
@@ -24,6 +26,8 @@ def play(env, mode, episodes=20):
 
 
 if __name__ == "__main__":
+    from stable_baselines3.common.env_checker import check_env
+
     env = GeometryDashEnv()
     check_env(env, warn=True)
     play(env, "random")
