@@ -2,7 +2,7 @@
 
 A simplified **Geometry Dash-inspired game environment** for a CS 175 reinforcement learning project. The goal is to investigate how **curriculum learning** and **reward shaping** affect an agent's ability to learn jump timing and complete unseen levels.
 
-**Current status:** PPO can train on a single difficulty or advance through a curriculum, with periodic validation on separate layouts. The controlled experiment runs are pending.
+**Current status:** PPO supports direct training and an advancing curriculum with periodic validation. All four conditions have completed single-seed validation pilots. Multi-seed training and final held-out evaluation are pending.
 
 ## Features implemented
 
@@ -27,6 +27,7 @@ The environment is a lightweight **original Python simulator**, not a port of th
 | `levels.py` | Generate layouts, find feasible action sequences, and export split membership and obstacle coordinates |
 | `train_ppo.py` | Train PPO on the fixed level, one difficulty, or the curriculum and save a checkpoint |
 | `training_validation.py` | Record validation results and advance the curriculum |
+| `plot_validation.py` | Plot hard validation completion and progress by training strategy and reward mode |
 | `evaluate_policy.py` | Report completion, collisions, progress, and return for random, heuristic, or PPO play on the fixed level or a generated split |
 | `view_game.py` | Pygame viewer with manual, random, heuristic, and PPO modes |
 | `requirements.txt` | Python dependencies |
@@ -148,9 +149,36 @@ The export checks that all 240 layouts are distinct and records the actual obsta
 
 Both modes log hard validation results for a common learning curve. For curriculum advancement, only the current difficulty's results count. Each CSV includes the training and validation difficulties, the difficulty selected for future resets, completions, collisions, mean progress, mean return, and actual training steps. The default interval is 10,240 steps, and an evaluation always runs after the final PPO update. PPO collects full 2,048-step rollouts. Choose a multiple of 2,048 for an exact budget. Validation interactions do not count toward training. The example budgets exercise the workflow and have yet to be selected for the final study.
 
+To compare logs from a set of matched runs, pass their CSVs to the plotter:
+
+```bash
+python plot_validation.py --output runs/hard-validation.png models/curriculum_sparse_42.validation.csv models/direct_sparse_42.validation.csv
+```
+
+The plot averages results across training seeds within each strategy and reward setting. Shading shows one sample standard deviation when a setting has multiple seeds. Use separate figures for runs with different budgets or validation schedules.
+
+## Validation pilots
+
+We ran direct-hard and curriculum PPO with sparse and shaped rewards at two matched budgets, using training seed 42. Every run used deterministic evaluation on the same 16 hard validation levels every 10,240 training steps. The 32 hard test levels remain reserved for the final study.
+
+At **102,400 steps**, both curriculum runs completed 16/16 easy validation levels at the final check. Neither had training time left to enter medium. In the **307,200-step** pilot, both entered medium at 102,400 steps. The sparse curriculum reached hard at 184,320 steps, and the shaped curriculum reached hard at 296,960 steps.
+
+Final hard validation at 307,200 steps:
+
+| Condition | Levels completed | Mean progress |
+| --- | ---: | ---: |
+| Direct + sparse | 1/16 | 45.2% |
+| Direct + shaped | 1/16 | 45.2% |
+| Curriculum + sparse | 1/16 | 46.6% |
+| Curriculum + shaped | 1/16 | 47.0% |
+
+The simple jump heuristic completed 0/16 hard validation levels with 27.9% mean progress. The random baseline completed 0/16 with 17.3% mean progress. The longer pilot exercised every curriculum stage, and all four conditions tied on final completion with this seed.
+
+Local pilot CSVs, checkpoints, learning curves, and the exported level layouts are under `runs/validation-pilot/` (102,400 steps) and `runs/validation-pilot-307200/` (307,200 steps). To regenerate the longer pilot, use `--timesteps 307200 --eval-every 10240 --seed 42`. Run each combination of `--difficulty hard` or `--curriculum` with `--reward-mode sparse` or `--reward-mode shaped`, and give each run its own `--output` path.
+
 ## Planned work
 
-1. Select a common training budget using validation results.
+1. Check a longer matched budget and another training seed on validation before choosing the common budget.
 2. Run the controlled **2 × 2 PPO experiment** with matched training budgets and multiple seeds.
 3. Plot learning curves and compare completion rate, progress, sample efficiency, and generalization.
 4. Optionally compare DQN if time permits.
