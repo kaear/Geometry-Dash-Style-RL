@@ -103,8 +103,13 @@ class TrainingLevelEnv(GeometryDashEnv):
     """Sample a layout from a single difficulty's training split at each reset."""
 
     def __init__(self, difficulty, reward_mode="sparse"):
-        self.levels = load_split(difficulty, "train")
+        self.set_difficulty(difficulty)
         super().__init__(reward_mode=reward_mode, obstacles=self.levels[0].obstacles)
+
+    def set_difficulty(self, difficulty):
+        """Change the layout pool for future resets."""
+        self.levels = load_split(difficulty, "train")
+        self.difficulty = difficulty
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed, options=options)

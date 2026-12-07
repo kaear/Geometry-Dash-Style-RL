@@ -1,32 +1,50 @@
-"""Train PPO on the fixed beginner level or on one difficulty's training split."""
+"""Train PPO on the fixed level, one difficulty, or an advancing curriculum."""
 import argparse
 from pathlib import Path
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
 from geometry_env import GeometryDashEnv
 from levels import DIFFICULTIES, TrainingLevelEnv
+from training_validation import TrainingValidation
+
+ROLLOUT_STEPS = 2048
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timesteps", type=int, default=50_000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--difficulty", choices=DIFFICULTIES)
+    layout = parser.add_mutually_exclusive_group()
+    layout.add_argument("--difficulty", choices=DIFFICULTIES)
+    layout.add_argument("--curriculum", action="store_true")
+    parser.add_argument("--eval-every", type=int, default=5 * ROLLOUT_STEPS,
+                        help="validation interval in environment steps for generated levels")
     parser.add_argument("--reward-mode", choices=("sparse", "shaped"), default="sparse")
     args = parser.parse_args()
     if args.timesteps < 1 or args.seed < 0:
         parser.error("timesteps must be positive and seed must be nonnegative")
-    if args.output is None and (args.difficulty or args.reward_mode != "sparse"):
+    difficulty = "easy" if args.curriculum else args.difficulty
+    if args.output is None and (difficulty or args.reward_mode != "sparse"):
         parser.error("--output is required for generated levels or shaped rewards")
+    if args.eval_every < ROLLOUT_STEPS or args.eval_every % ROLLOUT_STEPS:
+        parser.error(f"--eval-every must be a positive multiple of {ROLLOUT_STEPS}")
     output = args.output or Path("models/ppo_fixed_level_v2.zip")
     output.parent.mkdir(parents=True, exist_ok=True)
-    if args.difficulty:
-        env = TrainingLevelEnv(args.difficulty, reward_mode=args.reward_mode)
+    if difficulty:
+        env = TrainingLevelEnv(difficulty, reward_mode=args.reward_mode)
     else:
         env = GeometryDashEnv(reward_mode=args.reward_mode)
-    env = Monitor(env)
-    model = PPO("MlpPolicy", env, seed=args.seed, verbose=1, device="cpu")
-    model.learn(total_timesteps=args.timesteps)
+    monitored_env = Monitor(env)
+    model = PPO("MlpPolicy", monitored_env, seed=args.seed, n_steps=ROLLOUT_STEPS,
+                verbose=1, device="cpu")
+    if difficulty:
+        log_path = output.with_suffix(".validation.csv")
+        with log_path.open("w", newline="") as log_file:
+            callback = TrainingValidation(env, args.curriculum, args.eval_every, log_file, args.seed)
+            model.learn(total_timesteps=args.timesteps, callback=callback)
+        print(f"Saved validation results to {log_path}")
+    else:
+        model.learn(total_timesteps=args.timesteps)
     model.save(output)
     print(f"Saved {output} after {model.num_timesteps:,} environment steps")
-    env.close()
+    monitored_env.close()

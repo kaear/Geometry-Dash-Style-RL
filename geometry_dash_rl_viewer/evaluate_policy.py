@@ -10,6 +10,33 @@ from levels import DIFFICULTIES, SPLIT_SEEDS, load_split
 from smoke_test import heuristic_action
 
 
+def evaluate(env, choose_action, levels, seed=1000):
+    completions = collisions = 0
+    progresses, returns = [], []
+    for episode, level in enumerate(levels):
+        if level is not None:
+            env.obstacles = level.obstacles
+        observation, _ = env.reset(seed=seed + episode)
+        episode_return = 0.0
+        while True:
+            observation, reward, terminated, truncated, info = env.step(choose_action(observation))
+            episode_return += reward
+            if terminated or truncated:
+                completions += info["success"]
+                collisions += info["collision"]
+                progresses.append(info["progress"])
+                returns.append(episode_return)
+                break
+    return {
+        "episodes": len(returns),
+        "completions": completions,
+        "collisions": collisions,
+        "completion_rate": completions / len(returns),
+        "mean_progress": mean(progresses),
+        "mean_return": mean(returns),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("random", "heuristic", "ppo"), required=True)
@@ -56,30 +83,16 @@ def main():
             action, _ = model.predict(observation, deterministic=not args.stochastic)
             return int(action)
 
-    outcomes, returns = [], []
-    for episode, level in enumerate(levels):
-        if level is not None:
-            env.obstacles = level.obstacles
-        observation, _ = env.reset(seed=args.seed + episode)
-        episode_return = 0.0
-        while True:
-            observation, reward, terminated, truncated, info = env.step(choose_action(observation))
-            episode_return += reward
-            if terminated or truncated:
-                outcomes.append(info)
-                returns.append(episode_return)
-                break
-
-    completions = sum(info["success"] for info in outcomes)
-    collisions = sum(info["collision"] for info in outcomes)
-    episodes = len(outcomes)
+    result = evaluate(env, choose_action, levels, seed=args.seed)
+    episodes = result["episodes"]
+    collisions = result["collisions"]
     policy = "ppo (sampled actions)" if args.stochastic else args.mode
     layout = f"{args.difficulty} {args.split} split" if args.split else "fixed level"
     print(f"{policy} | {layout} | {args.reward_mode} rewards | seed {args.seed}")
-    print(f"Completion: {completions}/{episodes} ({completions / episodes:.1%})")
+    print(f"Completion: {result['completions']}/{episodes} ({result['completion_rate']:.1%})")
     print(f"Collisions: {collisions}/{episodes} ({collisions / episodes:.1%})")
-    print(f"Mean progress: {mean(info['progress'] for info in outcomes):.1%}")
-    print(f"Mean return: {mean(returns):.4f}")
+    print(f"Mean progress: {result['mean_progress']:.1%}")
+    print(f"Mean return: {result['mean_return']:.4f}")
     env.close()
 
 

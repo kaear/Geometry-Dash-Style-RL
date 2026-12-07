@@ -2,7 +2,7 @@
 
 A simplified **Geometry Dash-inspired game environment** for a CS 175 reinforcement learning project. The goal is to investigate how **curriculum learning** and **reward shaping** affect an agent's ability to learn jump timing and complete unseen levels.
 
-**Current status:** The simulator, fixed-level baseline, and seeded level splits are working. PPO can train on a single difficulty's training split and evaluate on validation or test layouts. The curriculum and controlled experiment runs are pending.
+**Current status:** PPO can train on a single difficulty or advance through a curriculum, with periodic validation on separate layouts. The controlled experiment runs are pending.
 
 ## Features implemented
 
@@ -25,7 +25,8 @@ The environment is a lightweight **original Python simulator**, not a port of th
 | `geometry_env.py` | Game simulation, observations, actions, rewards, and Gymnasium API |
 | `smoke_test.py` | API validation and 20-episode random/heuristic baseline tests |
 | `levels.py` | Generate layouts, find feasible action sequences, and export split membership and obstacle coordinates |
-| `train_ppo.py` | Train PPO on the fixed level or a generated training split and save a checkpoint |
+| `train_ppo.py` | Train PPO on the fixed level, one difficulty, or the curriculum and save a checkpoint |
+| `training_validation.py` | Record validation results and advance the curriculum |
 | `evaluate_policy.py` | Report completion, collisions, progress, and return for random, heuristic, or PPO play on the fixed level or a generated split |
 | `view_game.py` | Pygame viewer with manual, random, heuristic, and PPO modes |
 | `requirements.txt` | Python dependencies |
@@ -129,12 +130,30 @@ python evaluate_policy.py --mode ppo --difficulty hard --split validation --mode
 
 The export checks that all 240 layouts are distinct and records the actual obstacles. Archive the export with the experiment results. Use validation for development and reserve the test split for the final comparison. For the shaped-reward direct baseline, run training with `--reward-mode shaped` and a different output path.
 
+## Curriculum training
+
+1. Run a short curriculum smoke check.
+
+   ```bash
+   python train_ppo.py --curriculum --timesteps 4096 --eval-every 2048 --output models/curriculum_smoke.zip
+   ```
+
+2. Open `models/curriculum_smoke.validation.csv`. At each check, PPO plays the current difficulty's 16 validation layouts with deterministic actions. A score of at least 13/16 moves training from easy to medium or medium to hard. The new difficulty starts at the next episode reset, and the PPO policy and optimizer carry over. If the agent stays below the threshold, it continues at the same difficulty until the budget is exhausted.
+3. Compare a curriculum run with a direct hard run using the same seed, budget, and validation interval. Repeat with `--reward-mode shaped` and new output paths for the other two conditions.
+
+   ```bash
+   python train_ppo.py --curriculum --timesteps 51200 --seed 42 --output models/curriculum_sparse_42.zip
+   python train_ppo.py --difficulty hard --timesteps 51200 --seed 42 --output models/direct_sparse_42.zip
+   ```
+
+Both modes log hard validation results for a common learning curve. For curriculum advancement, only the current difficulty's results count. Each CSV includes the training and validation difficulties, the difficulty selected for future resets, completions, collisions, mean progress, mean return, and actual training steps. The default interval is 10,240 steps, and an evaluation always runs after the final PPO update. PPO collects full 2,048-step rollouts. Choose a multiple of 2,048 for an exact budget. Validation interactions do not count toward training. The example budgets exercise the workflow and have yet to be selected for the final study.
+
 ## Planned work
 
-1. Implement validation-based curriculum advancement and periodic evaluation with comparable training logs
-2. Run the controlled **2 × 2 PPO experiment** with matched training budgets and multiple seeds
-3. Plot learning curves and compare completion rate, progress, sample efficiency, and generalization
-4. Optionally compare DQN if time permits
+1. Select a common training budget using validation results.
+2. Run the controlled **2 × 2 PPO experiment** with matched training budgets and multiple seeds.
+3. Plot learning curves and compare completion rate, progress, sample efficiency, and generalization.
+4. Optionally compare DQN if time permits.
 
 ## Implementation notes and limitations
 

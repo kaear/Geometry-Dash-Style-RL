@@ -1,0 +1,80 @@
+"""Log periodic validation and advance the training difficulty when ready."""
+import csv
+
+from stable_baselines3.common.callbacks import BaseCallback
+
+from evaluate_policy import evaluate
+from geometry_env import GeometryDashEnv
+from levels import DIFFICULTIES, load_split
+
+
+class TrainingValidation(BaseCallback):
+    STAGES = tuple(DIFFICULTIES)
+    PASS_RATE = 0.80
+    FIELDS = (
+        "timesteps", "seed", "strategy", "reward_mode", "training_difficulty",
+        "validation_difficulty", "next_difficulty", "episodes", "completions",
+        "collisions", "completion_rate", "mean_progress", "mean_return",
+    )
+
+    def __init__(self, env, curriculum, every, log_file, seed):
+        super().__init__()
+        self.env = env
+        self.curriculum = curriculum
+        self.every = every
+        self.seed = seed
+        self.writer = csv.DictWriter(log_file, fieldnames=self.FIELDS)
+        self.writer.writeheader()
+        self.log_file = log_file
+        difficulties = self.STAGES if curriculum else dict.fromkeys((env.difficulty, "hard"))
+        self.validation_levels = {
+            difficulty: load_split(difficulty, "validation") for difficulty in difficulties
+        }
+        self.validation_env = GeometryDashEnv(reward_mode=env.reward_mode)
+
+    def _on_rollout_start(self):
+        # PPO has finished updating on the preceding rollout at this point.
+        if self.num_timesteps and self.num_timesteps % self.every == 0:
+            self._validate(allow_advance=True)
+
+    def _on_step(self):
+        return True
+
+    def _on_training_end(self):
+        self._validate(allow_advance=False)
+        self.validation_env.close()
+
+    def _predict(self, observation):
+        action, _ = self.model.predict(observation, deterministic=True)
+        return int(action)
+
+    def _validate(self, allow_advance):
+        stage = self.env.difficulty
+        # Hard validation is the shared learning curve across all conditions.
+        # When the current stage is already hard, use the same evaluation once.
+        results = {
+            difficulty: evaluate(self.validation_env, self._predict, self.validation_levels[difficulty])
+            for difficulty in dict.fromkeys((stage, "hard"))
+        }
+        next_stage = stage
+        if (allow_advance and self.curriculum and stage != self.STAGES[-1]
+                and results[stage]["completion_rate"] >= self.PASS_RATE):
+            next_stage = self.STAGES[self.STAGES.index(stage) + 1]
+            self.env.set_difficulty(next_stage)
+            print(f"Curriculum advanced from {stage} to {next_stage} at {self.num_timesteps:,} steps")
+
+        for difficulty, result in results.items():
+            self.writer.writerow({
+                "timesteps": self.num_timesteps,
+                "seed": self.seed,
+                "strategy": "curriculum" if self.curriculum else "direct",
+                "reward_mode": self.env.reward_mode,
+                "training_difficulty": stage,
+                "validation_difficulty": difficulty,
+                "next_difficulty": next_stage,
+                **result,
+            })
+            print(f"Validation at {self.num_timesteps:,} steps on {difficulty}: "
+                  f"{result['completions']}/{result['episodes']} completed, "
+                  f"{result['mean_progress']:.1%} mean progress")
+        self.log_file.flush()
