@@ -176,11 +176,26 @@ The simple jump heuristic completed 0/16 hard validation levels with 27.9% mean 
 
 Local pilot CSVs, checkpoints, learning curves, and the exported level layouts are under `runs/validation-pilot/` (102,400 steps) and `runs/validation-pilot-307200/` (307,200 steps). To regenerate the longer pilot, use `--timesteps 307200 --eval-every 10240 --seed 42`. Run each combination of `--difficulty hard` or `--curriculum` with `--reward-mode sparse` or `--reward-mode shaped`, and give each run its own `--output` path.
 
+### Follow-up pilot with seed 43
+
+We repeated all four conditions at **512,000 training steps**, with the same 10,240-step validation interval. The sparse curriculum entered medium at 81,920 steps and hard at 419,840. The shaped curriculum entered medium at 71,680 steps and hard at 174,080. At the shared 307,200-step checkpoint, the seed-43 sparse curriculum was still on medium and completed 0/16 hard layouts. The other three seed-43 runs completed 1/16, matching seed 42.
+
+| Condition | Hard completions at 512,000 steps | Mean progress |
+| --- | ---: | ---: |
+| Direct + sparse | 1/16 | 45.2% |
+| Direct + shaped | 1/16 | 48.8% |
+| Curriculum + sparse | 0/16 | 43.6% |
+| Curriculum + shaped | 1/16 | 46.0% |
+
+No seed-43 run exceeded 1/16 hard completions at any validation checkpoint. The longer budget let both curriculum runs reach hard and exposed how much stage timing varied across seeds. It gave little additional separation on completion, so the final study should report mean progress alongside its primary completion metric.
+
+The follow-up pilot artifacts are under `runs/validation-pilot-512000-seed43/`. The two-seed plot at the shared budget is `runs/validation-pilot-matched-307200/hard-validation.png`. To reproduce the follow-up, use the same four commands as above with `--seed 43 --timesteps 512000`. No held-out test policies were evaluated in this pilot.
+
 ## Planned work
 
-1. Check a longer matched budget and another training seed on validation before choosing the common budget.
-2. Run the controlled **2 × 2 PPO experiment** with matched training budgets and multiple seeds.
-3. Plot learning curves and compare completion rate, progress, sample efficiency, and generalization.
+1. Confirm the final training budget. The 512,000-step candidate gave every pilot curriculum run time on hard.
+2. Run the controlled **2 × 2 PPO experiment** with the selected budget and at least three training seeds per condition.
+3. Evaluate the final policies on the held-out hard levels. Compare completion rate, progress, sample efficiency, and variation across seeds.
 4. Optionally compare DQN if time permits.
 
 ## Implementation notes and limitations
