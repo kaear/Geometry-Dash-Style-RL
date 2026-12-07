@@ -26,7 +26,9 @@ class GeometryDashEnv(gym.Env):
         self.progress_coef = progress_coef
         self.reference_distance = reference_distance or self.level_end
         # (front position, obstacle width, obstacle height) in abstract units
-        self.obstacles = obstacles or [(6.0, 0.7, 0.6), (12.0, 0.7, 0.6), (18.0, 0.7, 0.6)]
+        if obstacles is None:
+            obstacles = [(6.0, 0.7, 0.6), (12.0, 0.7, 0.6), (18.0, 0.7, 0.6)]
+        self.obstacles = tuple(sorted(obstacles))
         self.action_space = spaces.Discrete(2)  # 0=wait, 1=jump if grounded
         # [height, vertical velocity, grounded, dist1, height1, dist2, height2]
         self.observation_space = spaces.Box(-np.inf, np.inf, shape=(7,), dtype=np.float32)
@@ -50,20 +52,24 @@ class GeometryDashEnv(gym.Env):
         self.steps = 0
         return self._obs(), {"progress": 0.0, "success": False}
 
+    def advance(self, x, y, vy, action):
+        """Compute one step of physics without changing the environment."""
+        if action == 1 and y <= 0.0:
+            vy = self.jump_speed
+        vy -= self.gravity
+        y = max(0.0, y + vy)
+        if y == 0.0:
+            vy = 0.0
+        next_x = x + self.speed
+        collided = any(next_x >= pos and x <= pos + width and y < height
+                       for pos, width, height in self.obstacles)
+        return next_x, y, vy, collided
+
     def step(self, action):
         if not self.action_space.contains(action):
             raise ValueError(f"Invalid action: {action}")
-        if int(action) == 1 and self.y <= 0.0:
-            self.vy = self.jump_speed
-        self.vy -= self.gravity
-        self.y = max(0.0, self.y + self.vy)
-        if self.y == 0.0:
-            self.vy = 0.0
-        previous_x = self.x
-        self.x += self.speed
+        self.x, self.y, self.vy, collided = self.advance(self.x, self.y, self.vy, int(action))
         self.steps += 1
-        collided = any(self.x >= pos and previous_x <= pos + width and self.y < height
-                       for pos, width, height in self.obstacles)
         success = self.x >= self.level_end and not collided
         terminated = bool(collided or success)
         truncated = bool(self.steps >= self.max_steps and not terminated)

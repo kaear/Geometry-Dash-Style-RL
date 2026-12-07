@@ -2,7 +2,7 @@
 
 A simplified **Geometry Dash-inspired game environment** for a CS 175 reinforcement learning project. The goal is to investigate how **curriculum learning** and **reward shaping** affect an agent's ability to learn jump timing and complete unseen levels.
 
-**Current status: Milestone 1 — basic environment, PPO training, and visualization.** The initial game is working; the planned controlled experiments have **not** been implemented or run yet.
+**Current status:** The simulator, fixed-level baseline, and seeded level splits are working. PPO can train on a single difficulty's training split and evaluate on validation or test layouts. The curriculum and controlled experiment runs are pending.
 
 ## Features implemented
 
@@ -10,6 +10,7 @@ A simplified **Geometry Dash-inspired game environment** for a CS 175 reinforcem
 - **Two discrete actions:** `0` = wait and `1` = jump when grounded
 - **Seven-dimensional observation vector:** player height, vertical velocity, grounded indicator, and distance and height for each of the next two obstacles
 - **Fixed introductory level** containing three spikes; episodes terminate on collision or completion, or truncate at a step limit
+- **Seeded easy, medium, and hard levels** with feasibility checks and separate train, validation, and test splits
 - **Two reward modes:** sparse terminal rewards (`+1` for completion, `-1` for collision) and shaped rewards (the same terminal rewards plus `0.01 × distance advanced / reference distance` on nonterminal steps by default)
 - **Random and heuristic baselines** and a Gymnasium API check (`smoke_test.py`)
 - **Initial PPO training** using Stable-Baselines3 (`train_ppo.py`)
@@ -23,8 +24,9 @@ The environment is a lightweight **original Python simulator**, not a port of th
 | --- | --- |
 | `geometry_env.py` | Game simulation, observations, actions, rewards, and Gymnasium API |
 | `smoke_test.py` | API validation and 20-episode random/heuristic baseline tests |
-| `train_ppo.py` | Train PPO on the fixed level and save a checkpoint |
-| `evaluate_policy.py` | Report completion, collisions, progress, and return for random, heuristic, or PPO play |
+| `levels.py` | Generate layouts, find feasible action sequences, and export split membership and obstacle coordinates |
+| `train_ppo.py` | Train PPO on the fixed level or a generated training split and save a checkpoint |
+| `evaluate_policy.py` | Report completion, collisions, progress, and return for random, heuristic, or PPO play on the fixed level or a generated split |
 | `view_game.py` | Pygame viewer with manual, random, heuristic, and PPO modes |
 | `requirements.txt` | Python dependencies |
 
@@ -106,21 +108,40 @@ Headless evaluation on the fixed level with sparse rewards:
 
 Both PPO runs used training seed 42. The deterministic policies collided at the second spike. The longer run used `python train_ppo.py --timesteps 150000 --output models/ppo_fixed_level_150k.zip`. Sampled evaluations used action seed 1000. These runs check behavior on the training layout. Generalization requires the planned held-out levels.
 
+## Generated levels
+
+Easy levels use widely spaced single spikes. Medium and hard levels mix single spikes with adjacent pairs, and hard levels use tighter spacing. Each spike in a pair occupies its own observation slot when it is among the next two obstacles, so the seven-feature observation and existing checkpoints still work. A search over legal jump and wait actions uses the same physics as the environment to reject layouts that cannot be completed.
+
+Seed ranges apply separately to each difficulty. Training samples from only the requested difficulty's training split, with the training seed controlling the sequence of layouts. Evaluation runs one episode per layout in the selected split.
+
+| Split | Level seeds | Levels per difficulty |
+| --- | --- | ---: |
+| Train | 1000–1031 | 32 |
+| Validation | 2000–2015 | 16 |
+| Test | 3000–3031 | 32 |
+
+```bash
+python levels.py level_splits.json
+python view_game.py --mode manual --difficulty hard --level-seed 1000
+python train_ppo.py --difficulty hard --output models/ppo_hard_sparse.zip
+python evaluate_policy.py --mode ppo --difficulty hard --split validation --model models/ppo_hard_sparse.zip
+```
+
+The export checks that all 240 layouts are distinct and records the actual obstacles. Archive the export with the experiment results. Use validation for development and reserve the test split for the final comparison. For the shaped-reward direct baseline, run training with `--reward-mode shaped` and a different output path.
+
 ## Planned work
 
-1. Implement seeded procedural generation of physically feasible easy, medium, and hard levels
-2. Create separate training, validation, and held-out test level sets
-3. Implement curriculum learning and a direct-hard-training baseline
-4. Compare sparse and progress-shaped rewards in a controlled **2 × 2 PPO experiment** with matched training budgets and multiple seeds
-5. Plot learning curves and compare completion rate, progress, sample efficiency, and generalization
-6. Optionally compare DQN if time permits
+1. Implement validation-based curriculum advancement and periodic evaluation with comparable training logs
+2. Run the controlled **2 × 2 PPO experiment** with matched training budgets and multiple seeds
+3. Plot learning curves and compare completion rate, progress, sample efficiency, and generalization
+4. Optionally compare DQN if time permits
 
 ## Implementation notes and limitations
 
 - The three-spike level and physics constants are provisional. The simulator is not intended as an exact reproduction of the original game.
 - Collisions are checked using simplified obstacle geometry rather than pixel-perfect sprite hitboxes.
 - Because forward speed is fixed, shaping gives the same bonus on each nonterminal step and rewards surviving longer. The default reference distance is the level length.
-- Procedural level generation, curriculum scheduling, held-out evaluation, experiment comparison, and DQN are **not implemented yet**.
+- Difficulty profiles set spike patterns and spacing. The solver verifies that each layout can be completed. Agent performance will show how challenging each profile is in practice.
 - The Pygame window is for inspection and demonstration. Headless Gymnasium stepping is used for training.
 
 ## Tools and attribution

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pygame
 from geometry_env import GeometryDashEnv
+from levels import DIFFICULTIES, generate_level
 from smoke_test import heuristic_action
 
 WIDTH, HEIGHT = 1000, 410
@@ -42,11 +43,18 @@ def main():
     parser.add_argument('--model', default='models/ppo_fixed_level_v2.zip')
     parser.add_argument('--fps', type=int, default=45, help='Simulation steps per second, 1-240')
     parser.add_argument('--reward-mode', choices=['sparse', 'shaped'], default='sparse')
+    parser.add_argument('--difficulty', choices=DIFFICULTIES)
+    parser.add_argument('--level-seed', type=int)
     args = parser.parse_args()
     if not (1 <= args.fps <= 240):
         parser.error('--fps must be between 1 and 240')
 
-    env = GeometryDashEnv(reward_mode=args.reward_mode)
+    if bool(args.difficulty) != (args.level_seed is not None):
+        parser.error('--difficulty and --level-seed must be supplied together')
+    layout = generate_level(args.difficulty, args.level_seed) if args.difficulty else None
+    env = GeometryDashEnv(
+        reward_mode=args.reward_mode, obstacles=layout.obstacles if layout else None
+    )
     model = None
     if args.mode == 'ppo':
         if not Path(args.model).exists():
@@ -61,7 +69,10 @@ def main():
 
     pygame.init()
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
-    pygame.display.set_caption('CS 175 Geometry Dash — '+args.mode.upper())
+    caption = f"CS 175 Geometry Dash — {args.mode.upper()}"
+    if layout:
+        caption += f" — {layout.id}"
+    pygame.display.set_caption(caption)
     clock = pygame.time.Clock()
     font = pygame.font.SysFont('arial', 20)
     small = pygame.font.SysFont('arial', 15)

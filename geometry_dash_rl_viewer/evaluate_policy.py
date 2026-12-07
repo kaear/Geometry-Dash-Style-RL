@@ -1,4 +1,4 @@
-"""Evaluate a policy on the fixed introductory level without opening a window."""
+"""Evaluate a policy on the introductory level or a fixed set of generated levels."""
 import argparse
 from pathlib import Path
 from statistics import mean
@@ -6,6 +6,7 @@ from statistics import mean
 from stable_baselines3 import PPO
 
 from geometry_env import GeometryDashEnv
+from levels import DIFFICULTIES, SPLIT_SEEDS, load_split
 from smoke_test import heuristic_action
 
 
@@ -17,15 +18,22 @@ def main():
     parser.add_argument("--seed", type=int, default=1000)
     parser.add_argument("--stochastic", action="store_true", help="sample PPO actions")
     parser.add_argument("--reward-mode", choices=("sparse", "shaped"), default="sparse")
+    parser.add_argument("--difficulty", choices=DIFFICULTIES)
+    parser.add_argument("--split", choices=SPLIT_SEEDS)
     args = parser.parse_args()
     if args.stochastic and args.mode != "ppo":
         parser.error("--stochastic requires --mode ppo")
+    if bool(args.difficulty) != bool(args.split):
+        parser.error("--difficulty and --split must be supplied together")
+    if args.split and args.episodes is not None:
+        parser.error("split evaluation runs exactly one episode per level")
     default_episodes = 20 if args.mode == "random" or args.stochastic else 1
     episodes = args.episodes if args.episodes is not None else default_episodes
     if episodes < 1 or args.seed < 0:
         parser.error("episodes must be positive and seed must be nonnegative")
 
     env = GeometryDashEnv(reward_mode=args.reward_mode)
+    levels = load_split(args.difficulty, args.split) if args.split else (None,) * episodes
     env.action_space.seed(args.seed)
     if args.mode == "random":
         def choose_action(observation):
@@ -49,7 +57,9 @@ def main():
             return int(action)
 
     outcomes, returns = [], []
-    for episode in range(episodes):
+    for episode, level in enumerate(levels):
+        if level is not None:
+            env.obstacles = level.obstacles
         observation, _ = env.reset(seed=args.seed + episode)
         episode_return = 0.0
         while True:
@@ -62,8 +72,10 @@ def main():
 
     completions = sum(info["success"] for info in outcomes)
     collisions = sum(info["collision"] for info in outcomes)
+    episodes = len(outcomes)
     policy = "ppo (sampled actions)" if args.stochastic else args.mode
-    print(f"{policy} | fixed level | {args.reward_mode} rewards | seed {args.seed}")
+    layout = f"{args.difficulty} {args.split} split" if args.split else "fixed level"
+    print(f"{policy} | {layout} | {args.reward_mode} rewards | seed {args.seed}")
     print(f"Completion: {completions}/{episodes} ({completions / episodes:.1%})")
     print(f"Collisions: {collisions}/{episodes} ({collisions / episodes:.1%})")
     print(f"Mean progress: {mean(info['progress'] for info in outcomes):.1%}")

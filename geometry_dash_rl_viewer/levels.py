@@ -1,0 +1,139 @@
+"""Generate reproducible layouts and export the proposed experiment splits."""
+import argparse
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from random import Random
+
+from geometry_env import GeometryDashEnv
+
+
+@dataclass(frozen=True)
+class Difficulty:
+    start_spacing: tuple[int, int]  # tenths of a world unit between groups
+    double_chance: float
+    minimum_groups: int
+
+
+DIFFICULTIES = {
+    "easy": Difficulty((48, 60), 0.0, 4),
+    "medium": Difficulty((36, 47), 0.4, 5),
+    "hard": Difficulty((24, 35), 0.6, 6),
+}
+SPLIT_SEEDS = {
+    "train": range(1000, 1032),
+    "validation": range(2000, 2016),
+    "test": range(3000, 3032),
+}
+
+
+@dataclass(frozen=True)
+class Level:
+    difficulty: str
+    seed: int
+    obstacles: tuple[tuple[float, float, float], ...]
+
+    @property
+    def id(self):
+        return f"{self.difficulty}-{self.seed}"
+
+
+def find_solution(env):
+    """Return a legal action sequence, or None if the finish is unreachable."""
+    x = 0.0
+    initial = (0.0, 0.0)
+    reachable = {initial: None}
+    history = []
+    for _ in range(env.max_steps):
+        next_reachable = {}
+        # At a given step x is identical for every path. Equal vertical states
+        # have the same possible futures, so only one path to each is needed.
+        for state in reachable:
+            y, vy = state
+            for action in (0, 1) if y == 0.0 else (0,):
+                next_x, next_y, next_vy, collided = env.advance(x, y, vy, action)
+                if not collided:
+                    next_reachable.setdefault((next_y, next_vy), (state, action))
+        if not next_reachable:
+            return None
+        history.append(next_reachable)
+        if next_x >= env.level_end:
+            state = next(iter(next_reachable))
+            actions = []
+            for parents in reversed(history):
+                state, action = parents[state]
+                actions.append(action)
+            return tuple(reversed(actions))
+        reachable = next_reachable
+        x = next_x
+    return None
+
+
+def generate_level(difficulty, seed):
+    """Generate a reachable level using a local random stream for this seed."""
+    profile = DIFFICULTIES[difficulty]
+    rng = Random(seed)
+    for _ in range(100):
+        start = rng.randint(35, 45)
+        obstacles = []
+        groups = doubles = 0
+        while start <= 224:
+            obstacles.append((start / 10, 0.7, 0.6))
+            groups += 1
+            if rng.random() < profile.double_chance:
+                # Keep both spikes visible with the existing observation features.
+                obstacles.append(((start + 8) / 10, 0.7, 0.6))
+                doubles += 1
+            start += rng.randint(*profile.start_spacing)
+        if groups < profile.minimum_groups:
+            continue
+        if profile.double_chance and not 0 < doubles < groups:
+            continue
+        obstacles = tuple(obstacles)
+        if find_solution(GeometryDashEnv(obstacles=obstacles)) is not None:
+            return Level(difficulty, seed, obstacles)
+    raise RuntimeError(f"Could not generate a feasible {difficulty} level for seed {seed}")
+
+
+def load_split(difficulty, split):
+    return tuple(generate_level(difficulty, seed) for seed in SPLIT_SEEDS[split])
+
+
+class TrainingLevelEnv(GeometryDashEnv):
+    """Sample a layout from a single difficulty's training split at each reset."""
+
+    def __init__(self, difficulty, reward_mode="sparse"):
+        self.levels = load_split(difficulty, "train")
+        super().__init__(reward_mode=reward_mode, obstacles=self.levels[0].obstacles)
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed, options=options)
+        level = self.levels[self.np_random.integers(len(self.levels))]
+        self.obstacles = level.obstacles
+        return self._obs(), {"progress": 0.0, "success": False, "level_id": level.id}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="JSON file to write")
+    args = parser.parse_args()
+    manifest = {}
+    seen = {}
+    for split in SPLIT_SEEDS:
+        manifest[split] = {}
+        for difficulty in DIFFICULTIES:
+            levels = load_split(difficulty, split)
+            for level in levels:
+                if level.obstacles in seen:
+                    raise RuntimeError(f"{level.id} duplicates {seen[level.obstacles]}")
+                seen[level.obstacles] = level.id
+            manifest[split][difficulty] = [
+                {"id": level.id, "seed": level.seed, "obstacles": level.obstacles}
+                for level in levels
+            ]
+    args.output.write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Exported {len(seen)} distinct, feasible levels to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
