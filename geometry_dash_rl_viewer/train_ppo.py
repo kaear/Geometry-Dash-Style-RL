@@ -19,11 +19,15 @@ if __name__ == "__main__":
     layout.add_argument("--curriculum", action="store_true")
     parser.add_argument("--eval-every", type=int, default=5 * ROLLOUT_STEPS,
                         help="validation interval in environment steps for generated levels")
+    parser.add_argument("--save-best", action="store_true",
+                        help="also save the checkpoint with the best hard-validation score")
     parser.add_argument("--reward-mode", choices=("sparse", "shaped"), default="sparse")
     args = parser.parse_args()
     if args.timesteps < 1 or args.seed < 0:
         parser.error("timesteps must be positive and seed must be nonnegative")
     difficulty = "easy" if args.curriculum else args.difficulty
+    if args.save_best and not difficulty:
+        parser.error("--save-best requires --curriculum or --difficulty")
     if args.output is None and (difficulty or args.reward_mode != "sparse"):
         parser.error("--output is required for generated levels or shaped rewards")
     if args.eval_every < ROLLOUT_STEPS or args.eval_every % ROLLOUT_STEPS:
@@ -39,8 +43,11 @@ if __name__ == "__main__":
                 verbose=1, device="cpu")
     if difficulty:
         log_path = output.with_suffix(".validation.csv")
+        best_checkpoint = output.with_suffix(".best.zip") if args.save_best else None
         with log_path.open("w", newline="") as log_file:
-            callback = TrainingValidation(env, args.curriculum, args.eval_every, log_file, args.seed)
+            callback = TrainingValidation(
+                env, args.curriculum, args.eval_every, log_file, args.seed, best_checkpoint
+            )
             model.learn(total_timesteps=args.timesteps, callback=callback)
         print(f"Saved validation results to {log_path}")
     else:

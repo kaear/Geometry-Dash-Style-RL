@@ -236,6 +236,26 @@ The learning curves also show that progress could fall during training. Curricul
 
 The repository includes the [experiment settings](results/final-study/experiment.json), [per-run test results](results/final-study/hard-test-per-run.csv), and [summary with variation across seeds](results/final-study/hard-test-summary.csv). The full logs, checkpoints, level export, and `hard-validation.png` are stored locally under `runs/final-study/`.
 
+### Follow-up: retain the best validation checkpoint
+
+The final curriculum + shaped policy for seed 46 hit the first spike on 13 of the 16 hard validation layouts. On those 13 layouts it either jumped at spawn and came down too early or jumped just before impact. The training curve shows that earlier policies handled these layouts better.
+
+Use `--save-best` in generated-level training to save an additional `.best.zip` checkpoint. It ranks checkpoints by hard-validation completion rate first and mean progress second. Exact ties keep the earlier checkpoint. The usual output still stores the final trained policy.
+
+```bash
+python train_ppo.py --curriculum --reward-mode shaped --seed 46 --timesteps 512000 --save-best --output runs/checkpoint-followup/curriculum-shaped-46.zip
+python evaluate_policy.py --mode ppo --difficulty hard --split validation --model runs/checkpoint-followup/curriculum-shaped-46.best.zip
+```
+
+The rerun selected the 245,760-step checkpoint. We compared it with the final 512,000-step checkpoint on the selection set and on 32 new hard layouts generated with seeds 4000–4031. We checked that the new layouts were distinct from one another and from all original study layouts.
+
+| Checkpoint | Hard validation completions | Mean progress | New-layout completions | Mean progress |
+| --- | ---: | ---: | ---: | ---: |
+| Best validation checkpoint | 1/16 | 47.9% | 1/32 | 41.7% |
+| Final checkpoint | 0/16 | 17.1% | 0/32 | 16.8% |
+
+The extra check supports retaining earlier checkpoints for this run. Completion remained rare, and this comparison covers one training seed. The original test set was not used in the follow-up. Checkpoints, logs, and the comparison CSV are under `runs/checkpoint-followup/`.
+
 ## Implementation notes and limitations
 
 - The three-spike level and physics constants are provisional. The simulator is not intended as an exact reproduction of the original game.

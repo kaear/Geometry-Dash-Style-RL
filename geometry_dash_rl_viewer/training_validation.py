@@ -17,12 +17,14 @@ class TrainingValidation(BaseCallback):
         "collisions", "completion_rate", "mean_progress", "mean_return",
     )
 
-    def __init__(self, env, curriculum, every, log_file, seed):
+    def __init__(self, env, curriculum, every, log_file, seed, best_checkpoint=None):
         super().__init__()
         self.env = env
         self.curriculum = curriculum
         self.every = every
         self.seed = seed
+        self.best_checkpoint = best_checkpoint
+        self.best_score = None
         self.writer = csv.DictWriter(log_file, fieldnames=self.FIELDS)
         self.writer.writeheader()
         self.log_file = log_file
@@ -56,6 +58,14 @@ class TrainingValidation(BaseCallback):
             difficulty: evaluate(self.validation_env, self._predict, self.validation_levels[difficulty])
             for difficulty in dict.fromkeys((stage, "hard"))
         }
+        if self.best_checkpoint is not None:
+            hard = results["hard"]
+            score = (hard["completion_rate"], hard["mean_progress"])
+            if self.best_score is None or score > self.best_score:
+                self.model.save(self.best_checkpoint)
+                self.best_score = score
+                print(f"Saved best hard-validation checkpoint at {self.num_timesteps:,} steps "
+                      f"to {self.best_checkpoint}")
         next_stage = stage
         if (allow_advance and self.curriculum and stage != self.STAGES[-1]
                 and results[stage]["completion_rate"] >= self.PASS_RATE):
