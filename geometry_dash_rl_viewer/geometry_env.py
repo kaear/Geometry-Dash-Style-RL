@@ -5,17 +5,23 @@ import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
 
+DISTANCE_MODES = ("normalized", "steps")
+
 
 class GeometryDashEnv(gym.Env):
     metadata = {"render_modes": ["ansi"]}
 
     def __init__(self, reward_mode="sparse", obstacles=None, max_steps=350,
-                 progress_coef=0.01, reference_distance=None):
+                 progress_coef=0.01, reference_distance=None, distance_mode="normalized"):
         super().__init__()
         if reward_mode not in ("sparse", "shaped"):
             raise ValueError("reward_mode must be sparse or shaped")
+        if distance_mode not in DISTANCE_MODES:
+            raise ValueError(f"distance_mode must be one of {DISTANCE_MODES}")
         self.reward_mode = reward_mode
+        self.distance_mode = distance_mode
         self.speed = 0.15
+        self.distance_scale = self.speed if distance_mode == "steps" else 25.0
         self.gravity = 0.025
         self.jump_speed = 0.37
         self.level_end = 25.0
@@ -40,9 +46,9 @@ class GeometryDashEnv(gym.Env):
                     if pos + width >= self.x]
         features = []
         for pos, width, height in upcoming[:2]:
-            features += [(pos - self.x) / 25.0, height]
+            features += [(pos - self.x) / self.distance_scale, height]
         while len(features) < 4:    # no obstacle left: far away, zero height
-            features += [1.0, 0.0]
+            features += [25.0 / self.distance_scale, 0.0]
         return np.asarray([self.y, self.vy, float(self.y <= 0.0)] + features,
                           dtype=np.float32)
 

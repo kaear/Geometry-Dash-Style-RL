@@ -130,8 +130,9 @@ def evaluate_study(directory, split):
         model = PPO.load(path / "policy.zip", device="cpu")
         if model.num_timesteps != config["timesteps"] or model.seed != seed:
             raise ValueError(f"{path}: checkpoint budget or seed does not match the study")
-        if model.observation_space != env.observation_space:
-            raise ValueError(f"{path}: checkpoint observation space does not match the environment")
+        if (model.observation_space != env.observation_space
+                or getattr(model, "distance_mode", "normalized") != env.distance_mode):
+            raise ValueError(f"{path}: checkpoint observations do not match the study environment")
 
         def policy(observation):
             action, _ = model.predict(observation, deterministic=True)

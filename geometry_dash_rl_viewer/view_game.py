@@ -52,20 +52,21 @@ def main():
     if bool(args.difficulty) != (args.level_seed is not None):
         parser.error('--difficulty and --level-seed must be supplied together')
     layout = generate_level(args.difficulty, args.level_seed) if args.difficulty else None
-    env = GeometryDashEnv(
-        reward_mode=args.reward_mode, obstacles=layout.obstacles if layout else None
-    )
     model = None
     if args.mode == 'ppo':
         if not Path(args.model).exists():
             parser.error(f'PPO checkpoint not found: {args.model}  (run python train_ppo.py first)')
         from stable_baselines3 import PPO
         model = PPO.load(args.model, device='cpu')
-        if model.observation_space != env.observation_space:
-            parser.error(
-                f'checkpoint expects observations with shape {model.observation_space.shape}; '
-                f'environment provides {env.observation_space.shape}'
-            )
+    env = GeometryDashEnv(
+        reward_mode=args.reward_mode, obstacles=layout.obstacles if layout else None,
+        distance_mode=getattr(model, "distance_mode", "normalized"),
+    )
+    if model is not None and model.observation_space != env.observation_space:
+        parser.error(
+            f'checkpoint expects observations with shape {model.observation_space.shape}; '
+            f'environment provides {env.observation_space.shape}'
+        )
 
     pygame.init()
     screen = pygame.display.set_mode((WIDTH, HEIGHT))

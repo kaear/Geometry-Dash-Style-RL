@@ -32,7 +32,8 @@ class TrainingValidation(BaseCallback):
         self.validation_levels = {
             difficulty: load_split(difficulty, "validation") for difficulty in difficulties
         }
-        self.validation_env = GeometryDashEnv(reward_mode=env.reward_mode)
+        self.validation_env = GeometryDashEnv(reward_mode=env.reward_mode,
+                                              distance_mode=env.distance_mode)
 
     def _on_rollout_start(self):
         # PPO has finished updating on the preceding rollout at this point.

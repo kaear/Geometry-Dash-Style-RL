@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
-from geometry_env import GeometryDashEnv
+from geometry_env import DISTANCE_MODES, GeometryDashEnv
 from levels import DIFFICULTIES, TrainingLevelEnv
 from training_validation import TrainingValidation
 
@@ -22,25 +22,29 @@ if __name__ == "__main__":
     parser.add_argument("--save-best", action="store_true",
                         help="also save the checkpoint with the best hard-validation score")
     parser.add_argument("--reward-mode", choices=("sparse", "shaped"), default="sparse")
+    parser.add_argument("--distance-mode", choices=DISTANCE_MODES, default="normalized")
     args = parser.parse_args()
     if args.timesteps < 1 or args.seed < 0:
         parser.error("timesteps must be positive and seed must be nonnegative")
     difficulty = "easy" if args.curriculum else args.difficulty
     if args.save_best and not difficulty:
         parser.error("--save-best requires --curriculum or --difficulty")
-    if args.output is None and (difficulty or args.reward_mode != "sparse"):
-        parser.error("--output is required for generated levels or shaped rewards")
+    if args.output is None and (difficulty or args.reward_mode != "sparse"
+                                or args.distance_mode != "normalized"):
+        parser.error("--output is required for generated levels, shaped rewards, or step distances")
     if args.eval_every < ROLLOUT_STEPS or args.eval_every % ROLLOUT_STEPS:
         parser.error(f"--eval-every must be a positive multiple of {ROLLOUT_STEPS}")
     output = args.output or Path("models/ppo_fixed_level_v2.zip")
     output.parent.mkdir(parents=True, exist_ok=True)
     if difficulty:
-        env = TrainingLevelEnv(difficulty, reward_mode=args.reward_mode)
+        env = TrainingLevelEnv(difficulty, reward_mode=args.reward_mode,
+                               distance_mode=args.distance_mode)
     else:
-        env = GeometryDashEnv(reward_mode=args.reward_mode)
+        env = GeometryDashEnv(reward_mode=args.reward_mode, distance_mode=args.distance_mode)
     monitored_env = Monitor(env)
     model = PPO("MlpPolicy", monitored_env, seed=args.seed, n_steps=ROLLOUT_STEPS,
                 verbose=1, device="cpu")
+    model.distance_mode = args.distance_mode
     if difficulty:
         log_path = output.with_suffix(".validation.csv")
         best_checkpoint = output.with_suffix(".best.zip") if args.save_best else None

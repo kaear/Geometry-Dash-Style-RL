@@ -256,6 +256,31 @@ The rerun selected the 245,760-step checkpoint. We compared it with the final 51
 
 The extra check supports retaining earlier checkpoints for this run. Completion remained rare, and this comparison covers one training seed. The original test set was not used in the follow-up. Checkpoints, logs, and the comparison CSV are under `runs/checkpoint-followup/`.
 
+### Follow-up: obstacle distance in steps
+
+The default observation divides the signed distance to each of the next two obstacle fronts by 25 world units. With `--distance-mode steps`, it divides by the forward speed of 0.15 units per step to express how many simulation steps away the front is. Both modes encode the same distances and use seven input features. PPO checkpoints store the mode so the evaluator and viewer reconstruct the training observations. Older checkpoints default to normalized distances.
+
+The pilot compares the two formats with shaped rewards and curriculum training, using the same seeds (44, 45, and 46), 307,200 steps per run, and the same hard-validation checkpoint selection rule.
+
+```bash
+for distance_mode in normalized steps; do
+  for seed in 44 45 46; do
+    python train_ppo.py --curriculum --reward-mode shaped --distance-mode "$distance_mode" \
+      --seed "$seed" --timesteps 307200 --eval-every 10240 --save-best \
+      --output "runs/distance-scaling-pilot/${distance_mode}-${seed}.zip"
+  done
+done
+```
+
+All three step-distance runs reached medium sooner (30,720–61,440 steps versus 81,920–112,640), then stayed there for the rest of the budget. All three normalized-distance runs reached hard. We evaluated each run's selected checkpoint on the selection set and on 32 new hard layouts from seeds 4100–4131. The new layouts were distinct from one another, the original study layouts, and the earlier follow-up layouts.
+
+| Distance format | Hard validation completions | Mean progress | New-layout completions | Mean progress |
+| --- | ---: | ---: | ---: | ---: |
+| Normalized distance | 3/48 | 48.1% | 10/96 | 47.1% |
+| Steps to obstacle front | 0/48 | 37.0% | 0/96 | 34.6% |
+
+Normalized distance gave higher new-layout progress for each matched seed. We kept it as the default. The pilot measures the effect of input scaling on the whole curriculum pipeline, including when each run advanced. The original held-out test set was not evaluated. Logs, checkpoints, and per-seed results are under `runs/distance-scaling-pilot/`.
+
 ## Implementation notes and limitations
 
 - The three-spike level and physics constants are provisional. The simulator is not intended as an exact reproduction of the original game.

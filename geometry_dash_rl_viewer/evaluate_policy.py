@@ -59,7 +59,13 @@ def main():
     if episodes < 1 or args.seed < 0:
         parser.error("episodes must be positive and seed must be nonnegative")
 
-    env = GeometryDashEnv(reward_mode=args.reward_mode)
+    model = None
+    if args.mode == "ppo":
+        if not args.model.is_file():
+            parser.error(f"checkpoint not found: {args.model}")
+        model = PPO.load(args.model, device="cpu")
+    distance_mode = getattr(model, "distance_mode", "normalized")
+    env = GeometryDashEnv(reward_mode=args.reward_mode, distance_mode=distance_mode)
     levels = load_split(args.difficulty, args.split) if args.split else (None,) * episodes
     env.action_space.seed(args.seed)
     if args.mode == "random":
@@ -68,9 +74,6 @@ def main():
     elif args.mode == "heuristic":
         choose_action = heuristic_action
     else:
-        if not args.model.is_file():
-            parser.error(f"checkpoint not found: {args.model}")
-        model = PPO.load(args.model, device="cpu")
         if model.observation_space != env.observation_space:
             parser.error(
                 f"checkpoint expects observations with shape {model.observation_space.shape}; "
