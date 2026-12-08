@@ -281,6 +281,31 @@ All three step-distance runs reached medium sooner (30,720–61,440 steps versus
 
 Normalized distance gave higher new-layout progress for each matched seed. We kept it as the default. The pilot measures the effect of input scaling on the whole curriculum pipeline, including when each run advanced. The original held-out test set was not evaluated. Logs, checkpoints, and per-seed results are under `runs/distance-scaling-pilot/`.
 
+### Follow-up: fixed curriculum schedule
+
+Pass `--curriculum-steps MEDIUM HARD` with `--curriculum` to schedule the two stage changes by training step. Both values must be increasing multiples of the 2,048-step rollout size, and the hard transition must come before the end of training. At a transition the new layout pool takes effect at the next episode reset. Validation continues on the regular schedule and selects the best checkpoint by hard completion, with progress as a tie-breaker.
+
+This pilot schedules medium at 51,200 steps and hard at 153,600, about halfway through the 307,200-step budget. It reuses the three normalized-distance, validation-gated runs from the distance pilot as the comparison. Both use shaped rewards, seeds 44–46, and validation every 10,240 steps.
+
+```bash
+for seed in 44 45 46; do
+  python train_ppo.py --curriculum --curriculum-steps 51200 153600 \
+    --reward-mode shaped --seed "$seed" --timesteps 307200 --eval-every 10240 \
+    --save-best --output "runs/fixed-curriculum-pilot/fixed-${seed}.zip"
+done
+```
+
+The fixed schedule switched to hard at 153,600 steps for every seed. The validation-gated runs switched at 133,120, 235,520, and 235,520 steps for seeds 44, 45, and 46. The fixed schedule therefore started hard 81,920 steps earlier for two seeds and 20,480 steps later for the other.
+
+We evaluated each run's selected checkpoint on the selection set and on 32 new hard layouts with seeds 4200–4231. Those layouts are distinct from the original study and earlier follow-up layouts.
+
+| Schedule | Hard validation completions | Mean progress | New-layout completions | Mean progress |
+| --- | ---: | ---: | ---: | ---: |
+| Validation-gated | 3/48 | 48.1% | 3/96 | 45.9% |
+| Fixed | 3/48 | 48.1% | 3/96 | 45.6% |
+
+Both schedules cleared one new layout per seed. The fixed schedule had no consistent advantage in progress across seeds. At the final training step, hard validation completion was 3/48 for the gated schedule and 1/48 for the fixed schedule. These results support keeping validation-gated advancement as the default for this configuration. The original test split was not evaluated. Per-seed results, the diagnostic layouts, and the validation curves are under `runs/fixed-curriculum-pilot/`.
+
 ## Implementation notes and limitations
 
 - The three-spike level and physics constants are provisional. The simulator is not intended as an exact reproduction of the original game.

@@ -17,10 +17,15 @@ class TrainingValidation(BaseCallback):
         "collisions", "completion_rate", "mean_progress", "mean_return",
     )
 
-    def __init__(self, env, curriculum, every, log_file, seed, best_checkpoint=None):
+    def __init__(self, env, curriculum, every, log_file, seed, best_checkpoint=None,
+                 curriculum_steps=None):
         super().__init__()
         self.env = env
         self.curriculum = curriculum
+        self.schedule = dict(zip(curriculum_steps, self.STAGES[1:])) if curriculum_steps else {}
+        self.strategy = "curriculum" if curriculum else "direct"
+        if self.schedule:
+            self.strategy = "fixed-curriculum"
         self.every = every
         self.seed = seed
         self.best_checkpoint = best_checkpoint
@@ -39,6 +44,8 @@ class TrainingValidation(BaseCallback):
         # PPO has finished updating on the preceding rollout at this point.
         if self.num_timesteps and self.num_timesteps % self.every == 0:
             self._validate(allow_advance=True)
+        elif self.num_timesteps in self.schedule:
+            self._advance(self.schedule[self.num_timesteps])
 
     def _on_step(self):
         return True
@@ -50,6 +57,11 @@ class TrainingValidation(BaseCallback):
     def _predict(self, observation):
         action, _ = self.model.predict(observation, deterministic=True)
         return int(action)
+
+    def _advance(self, next_stage):
+        stage = self.env.difficulty
+        self.env.set_difficulty(next_stage)
+        print(f"Curriculum advanced from {stage} to {next_stage} at {self.num_timesteps:,} steps")
 
     def _validate(self, allow_advance):
         stage = self.env.difficulty
@@ -68,17 +80,20 @@ class TrainingValidation(BaseCallback):
                 print(f"Saved best hard-validation checkpoint at {self.num_timesteps:,} steps "
                       f"to {self.best_checkpoint}")
         next_stage = stage
-        if (allow_advance and self.curriculum and stage != self.STAGES[-1]
-                and results[stage]["completion_rate"] >= self.PASS_RATE):
-            next_stage = self.STAGES[self.STAGES.index(stage) + 1]
-            self.env.set_difficulty(next_stage)
-            print(f"Curriculum advanced from {stage} to {next_stage} at {self.num_timesteps:,} steps")
+        if allow_advance:
+            if self.schedule:
+                next_stage = self.schedule.get(self.num_timesteps, stage)
+            elif (self.curriculum and stage != self.STAGES[-1]
+                  and results[stage]["completion_rate"] >= self.PASS_RATE):
+                next_stage = self.STAGES[self.STAGES.index(stage) + 1]
+            if next_stage != stage:
+                self._advance(next_stage)
 
         for difficulty, result in results.items():
             self.writer.writerow({
                 "timesteps": self.num_timesteps,
                 "seed": self.seed,
-                "strategy": "curriculum" if self.curriculum else "direct",
+                "strategy": self.strategy,
                 "reward_mode": self.env.reward_mode,
                 "training_difficulty": stage,
                 "validation_difficulty": difficulty,

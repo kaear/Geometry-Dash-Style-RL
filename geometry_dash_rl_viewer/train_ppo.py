@@ -17,6 +17,8 @@ if __name__ == "__main__":
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument("--difficulty", choices=DIFFICULTIES)
     layout.add_argument("--curriculum", action="store_true")
+    parser.add_argument("--curriculum-steps", type=int, nargs=2, metavar=("MEDIUM", "HARD"),
+                        help="advance the curriculum at two fixed training step counts")
     parser.add_argument("--eval-every", type=int, default=5 * ROLLOUT_STEPS,
                         help="validation interval in environment steps for generated levels")
     parser.add_argument("--save-best", action="store_true",
@@ -26,6 +28,14 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.timesteps < 1 or args.seed < 0:
         parser.error("timesteps must be positive and seed must be nonnegative")
+    if args.curriculum_steps:
+        if not args.curriculum:
+            parser.error("--curriculum-steps requires --curriculum")
+        medium_step, hard_step = args.curriculum_steps
+        if not 0 < medium_step < hard_step < args.timesteps:
+            parser.error("curriculum steps must be positive, increasing, and below the budget")
+        if medium_step % ROLLOUT_STEPS or hard_step % ROLLOUT_STEPS:
+            parser.error(f"curriculum steps must be multiples of {ROLLOUT_STEPS}")
     difficulty = "easy" if args.curriculum else args.difficulty
     if args.save_best and not difficulty:
         parser.error("--save-best requires --curriculum or --difficulty")
@@ -45,12 +55,15 @@ if __name__ == "__main__":
     model = PPO("MlpPolicy", monitored_env, seed=args.seed, n_steps=ROLLOUT_STEPS,
                 verbose=1, device="cpu")
     model.distance_mode = args.distance_mode
+    if args.curriculum_steps:
+        model.curriculum_steps = args.curriculum_steps
     if difficulty:
         log_path = output.with_suffix(".validation.csv")
         best_checkpoint = output.with_suffix(".best.zip") if args.save_best else None
         with log_path.open("w", newline="") as log_file:
             callback = TrainingValidation(
-                env, args.curriculum, args.eval_every, log_file, args.seed, best_checkpoint
+                env, args.curriculum, args.eval_every, log_file, args.seed,
+                best_checkpoint=best_checkpoint, curriculum_steps=args.curriculum_steps,
             )
             model.learn(total_timesteps=args.timesteps, callback=callback)
         print(f"Saved validation results to {log_path}")
