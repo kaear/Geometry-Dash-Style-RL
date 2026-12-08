@@ -9,13 +9,13 @@ import argparse
 from pathlib import Path
 
 import pygame
-from geometry_env import GeometryDashEnv
+from geometry_env import VIEWPORT_SCALE, VIEWPORT_WIDTH, GeometryDashEnv, camera_left
 from levels import DIFFICULTIES, generate_level
 from smoke_test import heuristic_action
 
-WIDTH, HEIGHT = 1000, 410
+WIDTH, HEIGHT = VIEWPORT_WIDTH, 410
 GROUND_Y = 310
-SCALE = 35.0  # pixels per environment unit
+SCALE = VIEWPORT_SCALE
 PLAYER_SIZE = 19
 BG = (17, 25, 39)
 GROUND = (38, 60, 82)
@@ -61,6 +61,7 @@ def main():
     env = GeometryDashEnv(
         reward_mode=args.reward_mode, obstacles=layout.obstacles if layout else None,
         distance_mode=getattr(model, "distance_mode", "normalized"),
+        observation_mode=getattr(model, "observation_mode", "local"),
     )
     if model is not None and model.observation_space != env.observation_space:
         parser.error(
@@ -121,7 +122,7 @@ def main():
 
         screen.fill(BG)
         # Camera follows player, beginning after the first few world units.
-        cam_x = max(0.0, env.x * SCALE - WIDTH * 0.25)
+        cam_x = camera_left(env.x) * SCALE
         pygame.draw.rect(screen, GROUND, (0, GROUND_Y, WIDTH, HEIGHT-GROUND_Y))
         pygame.draw.line(screen, EDGE, (0, GROUND_Y), (WIDTH, GROUND_Y), 2)
         # Ground markers convey horizontal movement visually.

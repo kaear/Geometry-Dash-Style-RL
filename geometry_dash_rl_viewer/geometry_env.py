@@ -6,20 +6,33 @@ import gymnasium as gym
 from gymnasium import spaces
 
 DISTANCE_MODES = ("normalized", "steps")
+OBSERVATION_MODES = ("local", "screen")
+VIEWPORT_WIDTH = 1000
+VIEWPORT_SCALE = 35.0  # pixels per world unit
+SCREEN_SPIKE_SLOTS = 16  # At most eight double-spike groups on a generated level.
+
+
+def camera_left(player_x):
+    """Left edge of the viewer in world coordinates."""
+    return max(0.0, player_x - VIEWPORT_WIDTH * 0.25 / VIEWPORT_SCALE)
 
 
 class GeometryDashEnv(gym.Env):
     metadata = {"render_modes": ["ansi"]}
 
     def __init__(self, reward_mode="sparse", obstacles=None, max_steps=350,
-                 progress_coef=0.01, reference_distance=None, distance_mode="normalized"):
+                 progress_coef=0.01, reference_distance=None, distance_mode="normalized",
+                 observation_mode="local"):
         super().__init__()
         if reward_mode not in ("sparse", "shaped"):
             raise ValueError("reward_mode must be sparse or shaped")
         if distance_mode not in DISTANCE_MODES:
             raise ValueError(f"distance_mode must be one of {DISTANCE_MODES}")
+        if observation_mode not in OBSERVATION_MODES:
+            raise ValueError(f"observation_mode must be one of {OBSERVATION_MODES}")
         self.reward_mode = reward_mode
         self.distance_mode = distance_mode
+        self.observation_mode = observation_mode
         self.speed = 0.15
         self.distance_scale = self.speed if distance_mode == "steps" else 25.0
         self.gravity = 0.025
@@ -36,12 +49,17 @@ class GeometryDashEnv(gym.Env):
             obstacles = [(6.0, 0.7, 0.6), (12.0, 0.7, 0.6), (18.0, 0.7, 0.6)]
         self.obstacles = tuple(sorted(obstacles))
         self.action_space = spaces.Discrete(2)  # 0=wait, 1=jump if grounded
-        # [height, vertical velocity, grounded, dist1, height1, dist2, height2]
-        self.observation_space = spaces.Box(-np.inf, np.inf, shape=(7,), dtype=np.float32)
+        # Both formats start with height, vertical velocity, and grounded state.
+        # Local adds two distance/height pairs. Screen adds the finish and spike geometry.
+        size = 7 if observation_mode == "local" else 4 + 3 * SCREEN_SPIKE_SLOTS
+        self.observation_space = spaces.Box(-np.inf, np.inf, shape=(size,), dtype=np.float32)
         self.x = self.y = self.vy = 0.0
         self.steps = 0
 
     def _obs(self):
+        player = [self.y, self.vy, float(self.y <= 0.0)]
+        if self.observation_mode == "screen":
+            return np.asarray(player + self._screen_features(), dtype=np.float32)
         upcoming = [(pos, width, height) for pos, width, height in self.obstacles
                     if pos + width >= self.x]
         features = []
@@ -49,8 +67,22 @@ class GeometryDashEnv(gym.Env):
             features += [(pos - self.x) / self.distance_scale, height]
         while len(features) < 4:    # no obstacle left: far away, zero height
             features += [25.0 / self.distance_scale, 0.0]
-        return np.asarray([self.y, self.vy, float(self.y <= 0.0)] + features,
-                          dtype=np.float32)
+        return np.asarray(player + features, dtype=np.float32)
+
+    def _screen_features(self):
+        left = camera_left(self.x)
+        right = left + VIEWPORT_WIDTH / VIEWPORT_SCALE
+        far = 25.0 / self.distance_scale
+        finish = (self.level_end - self.x) / self.distance_scale if left <= self.level_end < right else far
+        features = [finish]
+        for pos, width, height in self.obstacles:
+            if pos < right and pos + width >= left:
+                features.extend(((pos - self.x) / self.distance_scale, width, height))
+        visible_count = (len(features) - 1) // 3
+        if visible_count > SCREEN_SPIKE_SLOTS:
+            raise ValueError(f"Screen observation supports up to {SCREEN_SPIKE_SLOTS} visible spikes")
+        features.extend([far, 0.0, 0.0] * (SCREEN_SPIKE_SLOTS - visible_count))
+        return features
 
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)

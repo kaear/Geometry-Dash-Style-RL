@@ -306,6 +306,31 @@ We evaluated each run's selected checkpoint on the selection set and on 32 new h
 
 Both schedules cleared one new layout per seed. The fixed schedule had no consistent advantage in progress across seeds. At the final training step, hard validation completion was 3/48 for the gated schedule and 1/48 for the fixed schedule. These results support keeping validation-gated advancement as the default for this configuration. The original test split was not evaluated. Per-seed results, the diagnostic layouts, and the validation curves are under `runs/fixed-curriculum-pilot/`.
 
+### Follow-up: visible screen geometry
+
+Use `--observation-mode screen` to expose the player state, visible finish position, and the relative position, width, and height of every spike in the viewer's horizontal bounds. PPO receives a 52-feature vector with space for 16 spikes, enough for all generated layouts. Unused spike slots are padded with zero-width, zero-height entries. The headless environment uses the viewer's camera calculation. The viewport spans about 28.6 world units, so all spikes and the finish on a generated 25-unit course are visible at spawn. This mode reads game geometry directly, so training works without opening a game window.
+
+The default `local` format still uses seven features, including distance and height for the next two spikes. The evaluator and viewer read the format from the saved checkpoint. Older checkpoints use the local format.
+
+The pilot compares screen observations against the local, normalized-distance runs from the distance pilot. Both use shaped rewards, validation-gated advancement, seeds 44–46, a 307,200-step budget, and the same validation checkpoint selection rule. The screen input also includes spike widths and the finish position, so this compares two observation formats as a whole.
+
+```bash
+for seed in 44 45 46; do
+  python train_ppo.py --curriculum --observation-mode screen --reward-mode shaped \
+    --seed "$seed" --timesteps 307200 --eval-every 10240 --save-best \
+    --output "runs/screen-observation-pilot/screen-${seed}.zip"
+done
+```
+
+All three screen runs stayed on easy. Their best easy validation completion counts were 2/16, 0/16, and 0/16 for seeds 44, 45, and 46. The local runs all reached hard. We evaluated the selected checkpoints on validation and on 32 fresh hard layouts from seeds 4300–4331, verified distinct from all original study layouts and earlier follow-up layouts.
+
+| Observation format | Hard validation completions | Mean progress | New-layout completions | Mean progress |
+| --- | ---: | ---: | ---: | ---: |
+| Local, next two spikes | 3/48 | 48.1% | 3/96 | 44.3% |
+| Screen geometry | 0/48 | 26.6% | 0/96 | 25.7% |
+
+The local format performed better under this budget and curriculum. The screen policies never trained on hard, so the pilot measures the effect of the observation format on the entire curriculum. The original test set was not evaluated. Checkpoints, logs, diagnostic layouts, and per-seed results are under `runs/screen-observation-pilot/`.
+
 ## Implementation notes and limitations
 
 - The three-spike level and physics constants are provisional. The simulator is not intended as an exact reproduction of the original game.

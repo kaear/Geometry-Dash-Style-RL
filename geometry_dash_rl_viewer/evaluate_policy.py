@@ -65,7 +65,8 @@ def main():
             parser.error(f"checkpoint not found: {args.model}")
         model = PPO.load(args.model, device="cpu")
     distance_mode = getattr(model, "distance_mode", "normalized")
-    env = GeometryDashEnv(reward_mode=args.reward_mode, distance_mode=distance_mode)
+    env = GeometryDashEnv(reward_mode=args.reward_mode, distance_mode=distance_mode,
+                          observation_mode=getattr(model, "observation_mode", "local"))
     levels = load_split(args.difficulty, args.split) if args.split else (None,) * episodes
     env.action_space.seed(args.seed)
     if args.mode == "random":
