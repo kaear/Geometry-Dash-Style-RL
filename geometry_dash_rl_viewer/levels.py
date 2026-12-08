@@ -118,10 +118,8 @@ class TrainingLevelEnv(GeometryDashEnv):
         return self._obs(), {"progress": 0.0, "success": False, "level_id": level.id}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="JSON file to write")
-    args = parser.parse_args()
+def build_manifest():
+    """Return all splits and verify that their layouts are distinct."""
     manifest = {}
     seen = {}
     for split in SPLIT_SEEDS:
@@ -133,11 +131,21 @@ def main():
                     raise RuntimeError(f"{level.id} duplicates {seen[level.obstacles]}")
                 seen[level.obstacles] = level.id
             manifest[split][difficulty] = [
-                {"id": level.id, "seed": level.seed, "obstacles": level.obstacles}
+                {"id": level.id, "seed": level.seed,
+                 "obstacles": [list(obstacle) for obstacle in level.obstacles]}
                 for level in levels
             ]
+    return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="JSON file to write")
+    args = parser.parse_args()
+    manifest = build_manifest()
     args.output.write_text(json.dumps(manifest, indent=2) + "\n")
-    print(f"Exported {len(seen)} distinct, feasible levels to {args.output}")
+    count = sum(len(levels) for split in manifest.values() for levels in split.values())
+    print(f"Exported {count} distinct, feasible levels to {args.output}")
 
 
 if __name__ == "__main__":

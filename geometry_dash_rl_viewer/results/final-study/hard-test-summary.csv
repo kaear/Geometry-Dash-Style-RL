@@ -1,0 +1,7 @@
+strategy,reward_mode,runs,levels_per_run,completion_rate_mean,completion_rate_std,mean_progress_mean,mean_progress_std
+direct,sparse,3,32,0.0,0.0,0.4122500000000005,0.036866683384188526
+direct,shaped,3,32,0.03125,0.03125,0.47250000000000053,0.016652819768735852
+curriculum,sparse,3,32,0.03125,0.03125,0.4652500000000005,0.0125565906499336
+curriculum,shaped,3,32,0.0,0.0,0.36225000000000035,0.1669500884433731
+random,,1,32,0.0,,0.1749375,
+heuristic,,1,32,0.0,,0.2525625000000002,

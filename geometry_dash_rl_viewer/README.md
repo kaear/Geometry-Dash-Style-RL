@@ -2,7 +2,7 @@
 
 A simplified **Geometry Dash-inspired game environment** for a CS 175 reinforcement learning project. The goal is to investigate how **curriculum learning** and **reward shaping** affect an agent's ability to learn jump timing and complete unseen levels.
 
-**Current status:** PPO supports direct training and an advancing curriculum with periodic validation. All four conditions have completed single-seed validation pilots. Multi-seed training and final held-out evaluation are pending.
+**Current status:** The final 12-run PPO study and held-out evaluation are complete. PPO agents generally reached farther than both baselines, but hard-level completions were rare across all four conditions.
 
 ## Features implemented
 
@@ -28,6 +28,7 @@ The environment is a lightweight **original Python simulator**, not a port of th
 | `train_ppo.py` | Train PPO on the fixed level, one difficulty, or the curriculum and save a checkpoint |
 | `training_validation.py` | Record validation results and advance the curriculum |
 | `plot_validation.py` | Plot hard validation completion and progress by training strategy and reward mode |
+| `run_experiment.py` | Run the matched PPO study and evaluate its final checkpoints |
 | `evaluate_policy.py` | Report completion, collisions, progress, and return for random, heuristic, or PPO play on the fixed level or a generated split |
 | `view_game.py` | Pygame viewer with manual, random, heuristic, and PPO modes |
 | `requirements.txt` | Python dependencies |
@@ -159,7 +160,7 @@ The plot averages results across training seeds within each strategy and reward 
 
 ## Validation pilots
 
-We ran direct-hard and curriculum PPO with sparse and shaped rewards at two matched budgets, using training seed 42. Every run used deterministic evaluation on the same 16 hard validation levels every 10,240 training steps. The 32 hard test levels remain reserved for the final study.
+We ran direct-hard and curriculum PPO with sparse and shaped rewards at two matched budgets, using training seed 42. Every run used deterministic evaluation on the same 16 hard validation levels every 10,240 training steps. We reserved the 32 hard test levels for the final study.
 
 At **102,400 steps**, both curriculum runs completed 16/16 easy validation levels at the final check. Neither had training time left to enter medium. In the **307,200-step** pilot, both entered medium at 102,400 steps. The sparse curriculum reached hard at 184,320 steps, and the shaped curriculum reached hard at 296,960 steps.
 
@@ -191,12 +192,49 @@ No seed-43 run exceeded 1/16 hard completions at any validation checkpoint. The 
 
 The follow-up pilot artifacts are under `runs/validation-pilot-512000-seed43/`. The two-seed plot at the shared budget is `runs/validation-pilot-matched-307200/hard-validation.png`. To reproduce the follow-up, use the same four commands as above with `--seed 43 --timesteps 512000`. No held-out test policies were evaluated in this pilot.
 
-## Planned work
+## Final experiment
 
-1. Confirm the final training budget. The 512,000-step candidate gave every pilot curriculum run time on hard.
-2. Run the controlled **2 × 2 PPO experiment** with the selected budget and at least three training seeds per condition.
-3. Evaluate the final policies on the held-out hard levels. Compare completion rate, progress, sample efficiency, and variation across seeds.
-4. Optionally compare DQN if time permits.
+From this directory with the virtual environment active, launch the full training batch:
+
+```bash
+python run_experiment.py train --output-dir runs/final-study
+```
+
+The defaults are **512,000 training steps**, validation every **10,240 steps**, and seeds **44, 45, 46** for each of the four conditions. The runner saves all 12 final checkpoints, their training and validation logs, the study settings, the exported level layouts, and the shared hard-validation learning curves. If interrupted, rerun the same command to skip completed runs and restart the unfinished run. Use a new output directory to change the settings.
+
+Once training is complete and the settings are locked, evaluate the final checkpoints and baselines:
+
+```bash
+python run_experiment.py evaluate --output-dir runs/final-study --split test
+```
+
+Each policy plays the same **32 archived hard test layouts**. PPO uses deterministic actions and the random baseline uses action seed 1000. The per-run CSV records completion, collisions, progress, common sparse evaluation return, and curriculum advancement steps. The summary CSV reports mean completion and progress and their sample standard deviations across seeds. Training only evaluates validation levels.
+
+To verify the complete workflow quickly, use a separate directory and the validation split:
+
+```bash
+python run_experiment.py train --output-dir runs/study-smoke --timesteps 2048 --eval-every 2048 --seeds 44
+python run_experiment.py evaluate --output-dir runs/study-smoke --split validation
+```
+
+### Final results
+
+All 12 runs completed 512,000 training steps. All six curriculum runs reached hard. The final checkpoint from each run played the same 32 held-out hard layouts, for 96 attempts per PPO condition. The random and heuristic baselines each played the layouts once.
+
+| Condition | Hard validation completion | Held-out completions | Held-out mean progress |
+| --- | ---: | ---: | ---: |
+| Direct + sparse | 6.2% | 0/96 | 41.2% |
+| Direct + shaped | 4.2% | 3/96 | 47.3% |
+| Curriculum + sparse | 4.2% | 3/96 | 46.5% |
+| Curriculum + shaped | 2.1% | 0/96 | 36.2% |
+| Random baseline | — | 0/32 | 17.5% |
+| Jump heuristic | — | 0/32 | 25.3% |
+
+Every PPO condition averaged more progress than both baselines on the held-out levels. Completion was the primary metric, and the small number of finishes across three training seeds per condition leaves the effects of curriculum and reward shaping inconclusive. The two conditions that finished any levels each recorded three successful attempts. Those attempts may include the same layout cleared by different seeds.
+
+The learning curves also show that progress could fall during training. Curriculum + shaped seed 46 reached 47.6% mean hard-validation progress at 307,200 steps and ended at 17.1%. On the held-out levels, it reached 16.9% mean progress, compared with 45.6% and 46.1% for seeds 44 and 45 in the same condition. Any follow-up on that regression should use validation data and keep this held-out comparison as the record of the planned study.
+
+The repository includes the [experiment settings](results/final-study/experiment.json), [per-run test results](results/final-study/hard-test-per-run.csv), and [summary with variation across seeds](results/final-study/hard-test-summary.csv). The full logs, checkpoints, level export, and `hard-validation.png` are stored locally under `runs/final-study/`.
 
 ## Implementation notes and limitations
 

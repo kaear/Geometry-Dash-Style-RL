@@ -1,0 +1,15 @@
+strategy,reward_mode,training_seed,final_difficulty,medium_at_step,hard_at_step,episodes,completions,collisions,completion_rate,mean_progress,mean_return
+random,,,,,,32,0,32,0.0,0.1749375,-1.0
+heuristic,,,,,,32,0,32,0.0,0.2525625000000002,-1.0
+direct,sparse,44,hard,,0,32,0,32,0.0,0.4546875000000005,-1.0
+direct,sparse,45,hard,,0,32,0,32,0.0,0.38812500000000044,-1.0
+direct,sparse,46,hard,,0,32,0,32,0.0,0.3939375000000005,-1.0
+direct,shaped,44,hard,,0,32,2,30,0.0625,0.4916875000000005,-0.875
+direct,shaped,45,hard,,0,32,0,32,0.0,0.4618125000000005,-1.0
+direct,shaped,46,hard,,0,32,1,31,0.03125,0.4640000000000005,-0.9375
+curriculum,sparse,44,hard,81920,389120,32,0,32,0.0,0.4736250000000005,-1.0
+curriculum,sparse,45,hard,71680,204800,32,2,30,0.0625,0.4508125000000005,-0.875
+curriculum,sparse,46,hard,92160,450560,32,1,31,0.03125,0.47131250000000047,-0.9375
+curriculum,shaped,44,hard,81920,133120,32,0,32,0.0,0.45581250000000045,-1.0
+curriculum,shaped,45,hard,92160,235520,32,0,32,0.0,0.46143750000000056,-1.0
+curriculum,shaped,46,hard,112640,235520,32,0,32,0.0,0.16949999999999998,-1.0
