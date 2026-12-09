@@ -79,6 +79,8 @@ def main():
         label = f"{strategy.title()} + {reward_mode} ({seed_label})"
         linestyle = "--" if reward_mode == "shaped" else "-"
         color = "#196b8b" if strategy == "curriculum" else "#b34d37"
+        if strategy.endswith(" + imitation"):
+            color = "#28714a" if strategy.startswith("direct") else "#6953a0"
         finals = []
         for axis, (metric, title) in zip(axes, metrics):
             finals.append(plot_metric(axis, steps, runs, metric, label, linestyle, color))

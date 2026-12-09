@@ -91,11 +91,14 @@ class TrainingValidation(BaseCallback):
             if next_stage != stage:
                 self._advance(next_stage)
 
+        strategy = self.strategy
+        if getattr(self.model, "imitation_epochs", 0):
+            strategy += " + imitation"
         for difficulty, result in results.items():
             self.writer.writerow({
                 "timesteps": self.num_timesteps,
                 "seed": self.seed,
-                "strategy": self.strategy,
+                "strategy": strategy,
                 "reward_mode": self.env.reward_mode,
                 "training_difficulty": stage,
                 "validation_difficulty": difficulty,

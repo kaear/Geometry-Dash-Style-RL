@@ -26,6 +26,7 @@ The environment is a lightweight **original Python simulator**, not a port of th
 | `smoke_test.py` | API validation and 20-episode random/heuristic baseline tests |
 | `levels.py` | Generate layouts, find feasible action sequences, and export split membership and obstacle coordinates |
 | `train_ppo.py` | Train PPO on the fixed level, one difficulty, or the curriculum and save a checkpoint |
+| `imitation.py` | Pretrain PPO's action policy on solver demonstrations from training layouts |
 | `training_validation.py` | Record validation results and advance the curriculum |
 | `plot_validation.py` | Plot hard validation completion and progress by training strategy and reward mode |
 | `run_experiment.py` | Run the matched PPO study and evaluate its final checkpoints |
@@ -378,6 +379,33 @@ We evaluated each selected checkpoint on hard validation and on 32 fresh hard la
 | Spike clearance | 2/48 | 7/96 | 44.7% | 3.31 |
 
 Clearance tied or exceeded progress shaping on fresh-layout completions in all three seeds. Both conditions tied on hard-validation completion, and only one run in each condition reached hard during training. Those results make clearance a candidate for a follow-up comparison on new training seeds. The original test split was not evaluated. Checkpoints, curves, diagnostic layouts, and per-seed results are under `runs/clearance-reward-pilot/`.
+
+### Follow-up: learn from solver demonstrations
+
+Use `--imitation-epochs` to train the PPO action policy on successful solver trajectories before reinforcement learning. Demonstrations use only the starting difficulty's training layouts. For direct-hard training, the 32 layouts supplied 1,235 grounded decisions, including 149 jumps. The supervised loss gives jumps twice the weight of waits. The supervised optimizer is separate from PPO's optimizer, and the trainer saves an `.imitation.zip` checkpoint before the first PPO rollout.
+
+This pilot compares plain direct-hard PPO with a solver warm start of 120 supervised epochs followed by direct-hard PPO. Both use two-spike normalized observations, a 0.10 clearance shaping budget, seeds 44–46, and 153,600 PPO steps. The warm start adds solver supervision beyond the matched PPO budget. Both PPO conditions select checkpoints by hard-validation completion, with mean progress breaking ties. The imitation-only checkpoints show what the supervised phase learned on its own.
+
+```bash
+for seed in 44 45 46; do
+  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --seed "$seed" --timesteps 153600 --save-best \
+    --output "runs/solver-imitation-pilot/plain-${seed}.zip"
+  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --imitation-epochs 120 --seed "$seed" --timesteps 153600 --save-best \
+    --output "runs/solver-imitation-pilot/imitation-${seed}.zip"
+done
+```
+
+The selected checkpoints played the hard validation set and 32 fresh hard layouts from seeds 4600–4631. The fresh layouts were verified distinct from the original study and earlier follow-ups.
+
+| Method | Hard validation completions | New-layout completions | New-layout mean progress | Mean spikes cleared |
+| --- | ---: | ---: | ---: | ---: |
+| Plain PPO | 2/48 | 0/96 | 38.6% | 2.81 |
+| Imitation only | 1/48 | 0/96 | 36.1% | 2.38 |
+| Imitation followed by PPO | 3/48 | 0/96 | 43.2% | 3.08 |
+
+The warm-started PPO checkpoints went farther on the fresh layouts for all three seeds. Their selected checkpoints occurred at 122,880, 122,880, and 51,200 PPO steps, compared with 153,600, 153,600, and 143,360 for plain PPO. Completion on the fresh layouts remained zero across methods. The original test split was not evaluated. Checkpoints, logs, the validation plot, and per-seed results are under `runs/solver-imitation-pilot/`.
 
 ## Implementation notes and limitations
 
