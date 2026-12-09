@@ -27,6 +27,7 @@ The environment is a lightweight **original Python simulator**, not a port of th
 | `levels.py` | Generate layouts, find feasible action sequences, and export split membership and obstacle coordinates |
 | `train_ppo.py` | Train PPO on the fixed level, one difficulty, or the curriculum and save a checkpoint |
 | `train_dqn.py` | Train DQN at one difficulty and select a checkpoint by hard validation |
+| `timing_agent.py` | Plan jumps from the two upcoming spikes and the simulator physics |
 | `imitation.py` | Pretrain PPO's action policy on solver demonstrations from training layouts |
 | `training_validation.py` | Record validation results and advance the curriculum |
 | `plot_validation.py` | Plot hard validation completion and progress by training strategy and reward mode |
@@ -511,6 +512,57 @@ Each selected checkpoint played hard validation and 32 fresh hard layouts with s
 | 50% checkpoint starts + penalty | 0/48 | 0/96 | 16.9% | 96/96 |
 
 The penalty left completion unchanged and did not correct the immediate jumps of the mixed-start policies. The analysis uses the rerun after correcting trailing-edge rounding in the premature-jump check. The original test split was not evaluated. Checkpoints, logs, diagnostic layouts, the validation plot, and per-seed results are under `runs/early-jump-pilot/`.
+
+### Follow-up: physics-based timing controller
+
+The timing controller reads the same normalized local observation as PPO. It reconstructs the next two spike fronts and heights using the known 0.7-unit spike width, then uses the simulator to check which actions can lead to clearing the visible spikes. While grounded, it waits if a solution remains after waiting one frame. Otherwise it jumps if a solution remains after jumping now. During a jump it waits for the player to land.
+
+We tried wait checks of one to five frames on the 16 hard validation layouts. One frame gave the best completion and progress. We locked that setting before evaluating the controller, the original distance-threshold heuristic, and three previously trained plain PPO checkpoints on 32 fresh hard layouts with seeds 5100–5131.
+
+| Agent | Hard validation completions | Fresh-layout completions | Fresh-layout mean progress | Mean spikes cleared |
+| --- | ---: | ---: | ---: | ---: |
+| Distance-threshold heuristic | 0/16 | 0/32 | 26.1% | 1.19 |
+| Plain PPO, three seeds | 2/48 | 1/96 | 41.4% | 3.01 |
+| Physics timing controller | 4/16 | 4/32 | 52.7% | 4.22 |
+
+The timing controller performed better on these layouts using the two-spike view and known simulator dynamics. It only plans through the observed obstacles, so it can finish a planned jump too late to handle a spike that enters view during the jump. The original test split was not evaluated. Diagnostic layouts and results are under `runs/timing-controller-pilot/`.
+
+```bash
+python evaluate_policy.py --mode timing --difficulty hard --split validation
+python view_game.py --mode timing --difficulty hard --level-seed 1000
+```
+
+### Follow-up: practice jump timing past the first spike
+
+The viewer uses deterministic actions by default. With a generated layout, **R** repeats that layout and **N** loads the next seed. Add `--sample-actions` in PPO or DQN mode to use the learned agent's exploration policy during playback:
+
+```bash
+python view_game.py --mode ppo --difficulty hard --level-seed 1000 --sample-actions \
+  --model runs/late-timing-pilot/late-44.best.zip
+```
+
+Use `--late-timing-demo` with `--imitation-epochs` to include supervision from decisions later in each training layout. The collector examines grounded states from a solver replay and a timing-controller attempt after the first spike. It keeps states where the full-layout solver can finish with exactly one of the two first actions. The labels tell the policy when it must wait or jump. The 32 hard training layouts supplied **258 additional decisions**, including **149 in the second half**.
+
+The control is the original solver imitation pilot. Both warm starts use 120 supervised epochs with the same number of sampled decisions per epoch. Both then train directly on hard for 153,600 PPO steps with seeds 44–46, normalized two-spike observations, and 0.10 clearance shaping. Evaluation uses deterministic policies from spawn.
+
+```bash
+for seed in 44 45 46; do
+  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --imitation-epochs 120 --late-timing-demo --seed "$seed" --timesteps 153600 --save-best \
+    --output "runs/late-timing-pilot/late-${seed}.zip"
+done
+```
+
+We evaluated the imitation-only and selected PPO checkpoints on hard validation and 32 fresh hard layouts from seeds 5200–5231. The fresh layouts were distinct from all study and earlier follow-up layouts.
+
+| Training stage | Fresh-layout finishes | Reached halfway | Cleared at least three spikes | Mean progress |
+| --- | ---: | ---: | ---: | ---: |
+| Original imitation only | 0/96 | 18/96 | 22/96 | 35.0% |
+| Late timing imitation only | 0/96 | 6/96 | 8/96 | 31.1% |
+| Original imitation + PPO | 6/96 | 33/96 | 42/96 | 43.9% |
+| Late timing imitation + PPO | 5/96 | 28/96 | 49/96 | 43.9% |
+
+After PPO, late timing increased the number of attempts clearing at least three spikes, while fewer attempts reached halfway or finished. Both PPO conditions completed 3/48 hard validation attempts. The original test split was not evaluated. Models, logs, diagnostic layouts, per-seed results, and validation curves are under `runs/late-timing-pilot/`.
 
 ## Implementation notes and limitations
 

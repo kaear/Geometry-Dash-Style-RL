@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from random import Random
 
-from geometry_env import DEFAULT_SHAPING_COEF, GeometryDashEnv
+from geometry_env import DEFAULT_SHAPING_COEF, SPIKE_WIDTH, GeometryDashEnv
 
 
 @dataclass(frozen=True)
@@ -38,20 +38,23 @@ class Level:
         return f"{self.difficulty}-{self.seed}"
 
 
-def find_solution(env, *, from_current=False):
+def find_solution(env, *, from_current=False, first_action=None):
     """Find a legal route from spawn or the current live state without changing it."""
     x, y, vy = (env.x, env.y, env.vy) if from_current else (0.0, 0.0, 0.0)
     remaining_steps = env.max_steps - env.steps if from_current else env.max_steps
     initial = (y, vy)
     reachable = {initial: None}
     history = []
-    for _ in range(remaining_steps):
+    for step in range(remaining_steps):
         next_reachable = {}
         # At a given step x is identical for every path. Equal vertical states
         # have the same possible futures, so only one path to each is needed.
         for state in reachable:
             y, vy = state
-            for action in (0, 1) if y == 0.0 else (0,):
+            actions = (0, 1) if y == 0.0 else (0,)
+            if step == 0 and first_action is not None:
+                actions = (first_action,)
+            for action in actions:
                 next_x, next_y, next_vy, collided = env.advance(x, y, vy, action)
                 if not collided:
                     next_reachable.setdefault((next_y, next_vy), (state, action))
@@ -79,11 +82,11 @@ def generate_level(difficulty, seed):
         obstacles = []
         groups = doubles = 0
         while start <= 224:
-            obstacles.append((start / 10, 0.7, 0.6))
+            obstacles.append((start / 10, SPIKE_WIDTH, 0.6))
             groups += 1
             if rng.random() < profile.double_chance:
                 # Keep both spikes visible with the existing observation features.
-                obstacles.append(((start + 8) / 10, 0.7, 0.6))
+                obstacles.append(((start + 8) / 10, SPIKE_WIDTH, 0.6))
                 doubles += 1
             start += rng.randint(*profile.start_spacing)
         if groups < profile.minimum_groups:

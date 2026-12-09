@@ -16,6 +16,7 @@ from geometry_env import (
 from hand_levels import HAND_LEVELS
 from levels import DIFFICULTIES, generate_level
 from smoke_test import heuristic_action
+from timing_agent import TimingController
 
 WIDTH, HEIGHT = VIEWPORT_WIDTH, 410
 GROUND_Y = 310
@@ -30,20 +31,21 @@ WHITE = (230, 238, 247)
 MUTED = (151, 167, 185)
 
 
-def choose_action(mode, env, observation, model, keys):
+def choose_action(mode, env, observation, model, keys, *, deterministic=True):
     if mode == 'manual':
         return 1 if keys[pygame.K_SPACE] or keys[pygame.K_UP] else 0
     if mode == 'random':
         return int(env.action_space.sample())
     if mode == 'heuristic':
         return heuristic_action(observation)
-    action, _ = model.predict(observation, deterministic=True)
+    action, _ = model.predict(observation, deterministic=deterministic)
     return int(action)
 
 
 def main():
     parser = argparse.ArgumentParser(description='Geometry Dash RL live viewer')
-    parser.add_argument('--mode', choices=['manual', 'random', 'heuristic', 'ppo', 'dqn'], default='manual')
+    parser.add_argument('--mode', choices=['manual', 'random', 'heuristic', 'timing', 'ppo', 'dqn'],
+                        default='manual')
     parser.add_argument('--model', type=Path)
     parser.add_argument('--fps', type=int, default=45, help='Simulation steps per second, 1-240')
     parser.add_argument('--reward-mode', choices=REWARD_MODES, default='sparse')
@@ -51,9 +53,13 @@ def main():
     parser.add_argument('--level-seed', type=int)
     parser.add_argument('--hand-level', choices=[level.name for level in HAND_LEVELS],
                         help='a hand-designed layout from hand_levels.py')
+    parser.add_argument('--sample-actions', action='store_true',
+                        help="use a trained agent's exploration policy")
     args = parser.parse_args()
     if not (1 <= args.fps <= 240):
         parser.error('--fps must be between 1 and 240')
+    if args.sample_actions and args.mode not in ('ppo', 'dqn'):
+        parser.error('--sample-actions requires --mode ppo or dqn')
 
     if args.hand_level and (args.difficulty or args.level_seed is not None):
         parser.error('--hand-level cannot be combined with --difficulty or --level-seed')
@@ -86,15 +92,19 @@ def main():
     pygame.init()
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
     caption = f"CS 175 Geometry Dash — {args.mode.upper()}"
+    if args.sample_actions:
+        caption += " (sampled)"
     if layout:
-        caption += f" — {layout.id}"
+        pygame.display.set_caption(f"{caption} — {layout.id}")
     elif hand:
-        caption += f" — hand: {hand.name}"
-    pygame.display.set_caption(caption)
+        pygame.display.set_caption(f"{caption} — hand: {hand.name}")
+    else:
+        pygame.display.set_caption(caption)
     clock = pygame.time.Clock()
     font = pygame.font.SysFont('arial', 20)
     small = pygame.font.SysFont('arial', 15)
     obs, info = env.reset(seed=0)
+    timing_controller = TimingController() if args.mode == 'timing' else None
     wins, attempts, steps = 0, 1, 0
     paused, finished = False, False
     last_action = 0
@@ -119,11 +129,22 @@ def main():
                     running = False
                 elif event.key == pygame.K_r:
                     restart()
+                elif event.key == pygame.K_n and layout:
+                    layout = generate_level(layout.difficulty, layout.seed + 1)
+                    env.obstacles = layout.obstacles
+                    pygame.display.set_caption(f"{caption} — {layout.id}")
+                    restart()
                 elif event.key == pygame.K_p:
                     paused = not paused
 
         if not paused and not finished:
-            last_action = choose_action(args.mode, env, obs, model, pygame.key.get_pressed())
+            if timing_controller is not None:
+                last_action = timing_controller(obs)
+            else:
+                last_action = choose_action(
+                    args.mode, env, obs, model, pygame.key.get_pressed(),
+                    deterministic=not args.sample_actions,
+                )
             obs, reward, terminated, truncated, info = env.step(last_action)
             steps += 1
             if terminated or truncated:
@@ -166,9 +187,15 @@ def main():
         pygame.draw.rect(screen, WHITE, (player_x+11, player_y+4, 4, 4), border_radius=1)
 
         pygame.draw.rect(screen, (27, 40, 56), (0, 0, WIDTH, 92))
-        ui = f'Mode: {args.mode.upper()}    Progress: {info.get("progress", 0):.1%}    Attempt: {attempts}    Wins: {wins}    Action: {"JUMP" if last_action else "WAIT"}'
+        ui = (
+            f'Mode: {args.mode.upper()}    Progress: {info.get("progress", 0):.1%}    '
+            f'Spikes cleared: {info.get("spikes_cleared", 0)}    Attempt: {attempts}    '
+            f'Wins: {wins}    Action: {"JUMP" if last_action else "WAIT"}'
+        )
         screen.blit(font.render(ui, True, WHITE), (18, 15))
         tip = 'SPACE/UP jump (manual)  |  P pause  |  R restart  |  ESC exit'
+        if layout:
+            tip += '  |  N next layout'
         screen.blit(small.render(tip, True, MUTED), (18, 49))
         if finished:
             text = font.render(outcome, True, (133, 233, 151) if info.get('success') else SPIKE)

@@ -8,6 +8,7 @@ from stable_baselines3 import DQN, PPO
 from geometry_env import DEFAULT_SHAPING_COEF, REWARD_MODES, GeometryDashEnv
 from levels import DIFFICULTIES, SPLIT_SEEDS, load_split
 from smoke_test import heuristic_action
+from timing_agent import TimingController
 
 MODEL_TYPES = {"ppo": PPO, "dqn": DQN}
 
@@ -43,7 +44,7 @@ def evaluate(env, choose_action, levels, seed=1000):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("random", "heuristic", *MODEL_TYPES), required=True)
+    parser.add_argument("--mode", choices=("random", "heuristic", "timing", *MODEL_TYPES), required=True)
     parser.add_argument("--model", type=Path)
     parser.add_argument("--episodes", type=int)
     parser.add_argument("--seed", type=int, default=1000)
@@ -82,6 +83,8 @@ def main():
             return env.action_space.sample()
     elif args.mode == "heuristic":
         choose_action = heuristic_action
+    elif args.mode == "timing":
+        choose_action = TimingController()
     else:
         if model.observation_space != env.observation_space:
             parser.error(

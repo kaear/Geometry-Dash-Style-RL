@@ -4,6 +4,7 @@ import torch
 
 from geometry_env import GeometryDashEnv
 from levels import find_solution
+from timing_agent import TimingController
 
 RECOVERY_EPOCHS = 20
 
@@ -57,6 +58,37 @@ def collect_recovery(model, training_env):
     return observations, actions, skipped
 
 
+def collect_late_timing(training_env):
+    """Label decisions after the first spike where only one action can finish."""
+    replay = GeometryDashEnv()
+    controller = TimingController()
+    observations, actions = [], []
+    second_half = 0
+    for level in training_env.levels:
+        replay.obstacles = level.obstacles
+        solution = find_solution(replay)
+        if solution is None:
+            raise ValueError(f"No solution found for training layout {level.id}")
+        route = iter(solution)
+        checked_steps = set()
+        for choose_action in (controller, lambda _: next(route)):
+            observation, _ = replay.reset()
+            while True:
+                if replay.spikes_cleared and observation[2] and replay.steps not in checked_steps:
+                    checked_steps.add(replay.steps)
+                    viable = [action for action in (0, 1)
+                              if find_solution(replay, from_current=True, first_action=action)]
+                    if len(viable) == 1:
+                        observations.append(observation)
+                        actions.append(viable[0])
+                        second_half += replay.x >= replay.level_end / 2
+                observation, _, terminated, truncated, _ = replay.step(choose_action(observation))
+                if terminated or truncated:
+                    break
+    replay.close()
+    return observations, actions, second_half
+
+
 def fit_policy(model, observations, actions, optimizer, generator, epochs, samples_per_epoch, label):
     observations = torch.as_tensor(observations, device=model.device)
     actions = torch.as_tensor(actions, device=model.device)
@@ -78,7 +110,7 @@ def fit_policy(model, observations, actions, optimizer, generator, epochs, sampl
             print(f"{label} epoch {epoch}/{epochs} | weighted loss {loss_sum / len(order):.4f}")
 
 
-def warm_start(model, training_env, epochs, seed, recovery_rounds=0):
+def warm_start(model, training_env, epochs, seed, recovery_rounds=0, late_timing_demo=False):
     observations, actions = collect_demonstrations(training_env)
     print(f"Solver demonstrations: {len(training_env.levels)} training layouts, "
           f"{len(actions)} grounded decisions, {int(actions.sum())} jumps")
@@ -86,6 +118,14 @@ def warm_start(model, training_env, epochs, seed, recovery_rounds=0):
     optimizer = torch.optim.Adam(model.policy.parameters(), lr=1e-3)
     generator = torch.Generator().manual_seed(seed)
     samples_per_epoch = len(actions)
+    if late_timing_demo:
+        extra_obs, extra_actions, second_half = collect_late_timing(training_env)
+        if not extra_actions:
+            raise ValueError("No unambiguous timing decisions found after the first spike")
+        print(f"Late timing demonstrations: {len(extra_actions)} decisions after the first spike, "
+              f"{second_half} in the second half, {sum(extra_actions)} jumps")
+        observations = np.concatenate((observations, np.stack(extra_obs)))
+        actions = np.concatenate((actions, np.asarray(extra_actions, dtype=np.int64)))
     fit_policy(model, observations, actions, optimizer, generator, epochs,
                samples_per_epoch, "Imitation")
     for round_number in range(1, recovery_rounds + 1):

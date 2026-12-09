@@ -10,6 +10,7 @@ from gymnasium import spaces
 DISTANCE_MODES = ("normalized", "steps")
 REWARD_MODES = ("sparse", "shaped", "clearance")
 DEFAULT_SHAPING_COEF = 0.01
+SPIKE_WIDTH = 0.7
 LOOKAHEAD_SPIKES = {"local": 2, "four-spikes": 4}
 OBSERVATION_MODES = (*LOOKAHEAD_SPIKES, "screen")
 VIEWPORT_WIDTH = 1000
@@ -53,7 +54,7 @@ class GeometryDashEnv(gym.Env):
         self.reference_distance = reference_distance or self.level_end
         # (front position, obstacle width, obstacle height) in abstract units
         if obstacles is None:
-            obstacles = [(6.0, 0.7, 0.6), (12.0, 0.7, 0.6), (18.0, 0.7, 0.6)]
+            obstacles = [(x, SPIKE_WIDTH, 0.6) for x in (6.0, 12.0, 18.0)]
         self.obstacles = tuple(sorted(obstacles))
         self.action_space = spaces.Discrete(2)  # 0=wait, 1=jump if grounded
         # Both formats start with height, vertical velocity, and grounded state.

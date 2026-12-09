@@ -31,6 +31,8 @@ if __name__ == "__main__":
                         help="warm-start the policy from solver demonstrations before PPO")
     parser.add_argument("--recovery-rounds", type=int, default=0,
                         help="collect and learn from solver labels on states reached by the policy")
+    parser.add_argument("--late-timing-demo", action="store_true",
+                        help="include timing decisions from after the first spike during imitation")
     parser.add_argument("--checkpoint-start-prob", type=float, default=0.0,
                         help="probability of a solver-verified mid-level start during training")
     parser.add_argument("--reward-mode", choices=REWARD_MODES, default="sparse")
@@ -62,6 +64,9 @@ if __name__ == "__main__":
         parser.error("--imitation-epochs must be nonnegative and requires generated levels")
     if args.recovery_rounds < 0 or (args.recovery_rounds and not args.imitation_epochs):
         parser.error("--recovery-rounds must be nonnegative and requires --imitation-epochs")
+    if args.late_timing_demo and (not args.imitation_epochs or args.distance_mode != "normalized"
+                                 or args.observation_mode != "local"):
+        parser.error("--late-timing-demo requires imitation and normalized two-spike observations")
     if args.save_best and not difficulty:
         parser.error("--save-best requires --curriculum or --difficulty")
     if args.output is None and (difficulty or args.reward_mode != "sparse"
@@ -93,7 +98,9 @@ if __name__ == "__main__":
     if args.imitation_epochs:
         model.imitation_epochs = args.imitation_epochs
         model.recovery_rounds = args.recovery_rounds
-        warm_start(model, env, args.imitation_epochs, args.seed, args.recovery_rounds)
+        model.late_timing_demo = args.late_timing_demo
+        warm_start(model, env, args.imitation_epochs, args.seed, args.recovery_rounds,
+                   late_timing_demo=args.late_timing_demo)
         imitation_checkpoint = output.with_suffix(".imitation.zip")
         model.save(imitation_checkpoint)
         print(f"Saved imitation-only checkpoint to {imitation_checkpoint}")
