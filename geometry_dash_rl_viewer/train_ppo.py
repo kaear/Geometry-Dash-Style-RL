@@ -23,6 +23,8 @@ if __name__ == "__main__":
     layout.add_argument("--curriculum", action="store_true")
     parser.add_argument("--curriculum-steps", type=int, nargs=2, metavar=("MEDIUM", "HARD"),
                         help="advance the curriculum at two fixed training step counts")
+    parser.add_argument("--length-curriculum-steps", type=int, nargs=2, metavar=("SEVEN", "FULL"),
+                        help="train on four-spike, seven-spike, then full courses at one difficulty")
     parser.add_argument("--eval-every", type=int, default=5 * ROLLOUT_STEPS,
                         help="validation interval in environment steps for generated levels")
     parser.add_argument("--save-best", action="store_true",
@@ -57,6 +59,14 @@ if __name__ == "__main__":
             parser.error("curriculum steps must be positive, increasing, and below the budget")
         if medium_step % ROLLOUT_STEPS or hard_step % ROLLOUT_STEPS:
             parser.error(f"curriculum steps must be multiples of {ROLLOUT_STEPS}")
+    if args.length_curriculum_steps:
+        if not args.difficulty:
+            parser.error("--length-curriculum-steps requires --difficulty")
+        seven_step, full_step = args.length_curriculum_steps
+        if not 0 < seven_step < full_step < args.timesteps:
+            parser.error("course-length transition steps must be positive, increasing, and below the budget")
+        if seven_step % ROLLOUT_STEPS or full_step % ROLLOUT_STEPS:
+            parser.error(f"course-length transition steps must be multiples of {ROLLOUT_STEPS}")
     difficulty = "easy" if args.curriculum else args.difficulty
     if not 0 <= args.checkpoint_start_prob <= 1 or (args.checkpoint_start_prob and not difficulty):
         parser.error("--checkpoint-start-prob must be between 0 and 1 and requires generated levels")
@@ -106,6 +116,8 @@ if __name__ == "__main__":
         print(f"Saved imitation-only checkpoint to {imitation_checkpoint}")
     if args.curriculum_steps:
         model.curriculum_steps = args.curriculum_steps
+    if args.length_curriculum_steps:
+        model.length_curriculum_steps = args.length_curriculum_steps
     if difficulty:
         log_path = output.with_suffix(".validation.csv")
         best_checkpoint = output.with_suffix(".best.zip") if args.save_best else None
@@ -113,6 +125,7 @@ if __name__ == "__main__":
             callback = TrainingValidation(
                 env, args.curriculum, args.eval_every, log_file, args.seed,
                 best_checkpoint=best_checkpoint, curriculum_steps=args.curriculum_steps,
+                length_steps=args.length_curriculum_steps,
             )
             model.learn(total_timesteps=args.timesteps, callback=callback)
         print(f"Saved validation results to {log_path}")

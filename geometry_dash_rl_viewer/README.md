@@ -564,6 +564,29 @@ We evaluated the imitation-only and selected PPO checkpoints on hard validation 
 
 After PPO, late timing increased the number of attempts clearing at least three spikes, while fewer attempts reached halfway or finished. Both PPO conditions completed 3/48 hard validation attempts. The original test split was not evaluated. Models, logs, diagnostic layouts, per-seed results, and validation curves are under `runs/late-timing-pilot/`.
 
+### Follow-up: curriculum by course length
+
+Use `--length-curriculum-steps SEVEN FULL` with `--difficulty` to practice increasingly long sections of the same training layouts. The first phase ends just after the first four spikes. The second phase keeps up to seven spikes, with the same positions and widths as the full layout. The final phase restores the complete course. Changes apply at the next episode reset. The pilot always starts at spawn, and validation and evaluation use the original full courses throughout.
+
+The pilot switched to seven spikes at 40,960 steps and full courses at 81,920. It reused the plain PPO controls from the solver-imitation pilot, with matched seeds 44–46, 153,600 total steps, normalized two-spike observations, and a 0.10 clearance shaping budget. During shortened training episodes, the clearance budget is spread over the spikes in that prefix.
+
+```bash
+for seed in 44 45 46; do
+  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --length-curriculum-steps 40960 81920 --seed "$seed" --timesteps 153600 --save-best \
+    --output "runs/course-length-pilot/length-${seed}.zip"
+done
+```
+
+Solver replays verified all 64 training prefixes. All selected checkpoints were taken after the switch to full courses. They played the full hard validation layouts and 32 fresh hard layouts with seeds 5300–5331, verified distinct from the original study and earlier follow-ups.
+
+| Training | Hard validation finishes | Fresh-layout finishes | Reached halfway | Cleared at least three spikes | Mean progress |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full courses throughout | 2/48 | 2/96 | 20/96 | 48/96 | 40.7% |
+| Four spikes, seven spikes, then full courses | 3/48 | 5/96 | 33/96 | 42/96 | 42.8% |
+
+The course-length curriculum reached halfway more often and finished three more fresh attempts. Completion improved for two seeds and tied for the third. Finishes were still rare. The original test split was not evaluated. Checkpoints, logs, diagnostic layouts, per-seed results, and validation curves are under `runs/course-length-pilot/`.
+
 ## Implementation notes and limitations
 
 - The three-spike level and physics constants are provisional. The simulator is not intended as an exact reproduction of the original game.

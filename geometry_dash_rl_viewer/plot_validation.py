@@ -92,6 +92,8 @@ def main():
             color = "#196b8b" if " + checkpoint starts" in strategy else "#6953a0"
         elif strategy.endswith(" + late timing"):
             color = "#6953a0"
+        elif strategy.endswith(" + length curriculum"):
+            color = "#28714a"
         finals = []
         for axis, (metric, title) in zip(axes, metrics):
             finals.append(plot_metric(axis, steps, runs, metric, label, linestyle, color))

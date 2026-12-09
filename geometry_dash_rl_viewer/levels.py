@@ -138,6 +138,8 @@ class TrainingLevelEnv(GeometryDashEnv):
         super().__init__(reward_mode=reward_mode, obstacles=self.levels[0].obstacles,
                          distance_mode=distance_mode, observation_mode=observation_mode,
                          progress_coef=progress_coef, early_jump_penalty=early_jump_penalty)
+        self.full_level_end = self.level_end
+        self.spike_limit = None
 
     def set_difficulty(self, difficulty):
         """Change the layout pool for future resets."""
@@ -150,8 +152,16 @@ class TrainingLevelEnv(GeometryDashEnv):
         _, info = super().reset(seed=seed, options=options)
         level = self.levels[self.np_random.integers(len(self.levels))]
         self.obstacles = level.obstacles
+        self.level_end = self.full_level_end
+        if self.spike_limit is not None:
+            self.obstacles = self.obstacles[:self.spike_limit]
+            pos, width, _ = self.obstacles[-1]
+            self.level_end = min(self.full_level_end, pos + width + 2 * self.speed)
+        self.reference_distance = self.level_end
         if self.checkpoint_start_prob and self.np_random.random() < self.checkpoint_start_prob:
             positions = self.checkpoints[level.id]
+            if self.spike_limit is not None:
+                positions = tuple(x for x in positions if x < self.obstacles[-1][0])
             if positions:
                 self.x = float(self.np_random.choice(positions))
         info.update(progress=self.x / self.level_end, level_id=level.id)

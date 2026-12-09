@@ -1,4 +1,4 @@
-"""Log periodic validation and advance the training difficulty when ready."""
+"""Log full-level validation and advance the training curricula."""
 import csv
 
 from stable_baselines3.common.callbacks import BaseCallback
@@ -15,17 +15,22 @@ class TrainingValidation(BaseCallback):
         "timesteps", "seed", "strategy", "reward_mode", "training_difficulty",
         "validation_difficulty", "next_difficulty", "episodes", "completions",
         "collisions", "completion_rate", "mean_progress", "mean_return", "mean_spikes_cleared",
+        "training_spike_limit", "next_spike_limit",
     )
 
     def __init__(self, env, curriculum, every, log_file, seed, best_checkpoint=None,
-                 curriculum_steps=None):
+                 curriculum_steps=None, length_steps=None):
         super().__init__()
         self.env = env
         self.curriculum = curriculum
         self.schedule = dict(zip(curriculum_steps, self.STAGES[1:])) if curriculum_steps else {}
+        self.length_schedule = dict(zip(length_steps, (7, None))) if length_steps else {}
         self.strategy = "curriculum" if curriculum else "direct"
         if self.schedule:
             self.strategy = "fixed-curriculum"
+        if self.length_schedule:
+            self.strategy += " + length curriculum"
+            self.env.spike_limit = 4
         self.every = every
         self.seed = seed
         self.best_checkpoint = best_checkpoint
@@ -48,6 +53,8 @@ class TrainingValidation(BaseCallback):
             self._validate(allow_advance=True)
         elif self.num_timesteps in self.schedule:
             self._advance(self.schedule[self.num_timesteps])
+        elif self.num_timesteps in self.length_schedule:
+            self._extend_level(self.length_schedule[self.num_timesteps])
 
     def _on_step(self):
         return True
@@ -65,8 +72,14 @@ class TrainingValidation(BaseCallback):
         self.env.set_difficulty(next_stage)
         print(f"Curriculum advanced from {stage} to {next_stage} at {self.num_timesteps:,} steps")
 
+    def _extend_level(self, spike_limit):
+        self.env.spike_limit = spike_limit
+        stage = f"{spike_limit} spikes" if spike_limit is not None else "full levels"
+        print(f"Course-length curriculum switched to {stage} at {self.num_timesteps:,} steps")
+
     def _validate(self, allow_advance):
         stage = self.env.difficulty
+        spike_limit = self.env.spike_limit
         # Hard validation is the shared learning curve across all conditions.
         # When the current stage is already hard, use the same evaluation once.
         results = {
@@ -90,6 +103,8 @@ class TrainingValidation(BaseCallback):
                 next_stage = self.STAGES[self.STAGES.index(stage) + 1]
             if next_stage != stage:
                 self._advance(next_stage)
+            if self.num_timesteps in self.length_schedule:
+                self._extend_level(self.length_schedule[self.num_timesteps])
 
         strategy = self.strategy
         if getattr(self.model, "algorithm", "ppo") == "dqn":
@@ -113,6 +128,8 @@ class TrainingValidation(BaseCallback):
                 "training_difficulty": stage,
                 "validation_difficulty": difficulty,
                 "next_difficulty": next_stage,
+                "training_spike_limit": spike_limit if spike_limit is not None else "full",
+                "next_spike_limit": self.env.spike_limit if self.env.spike_limit is not None else "full",
                 **result,
             })
             print(f"Validation at {self.num_timesteps:,} steps on {difficulty}: "
