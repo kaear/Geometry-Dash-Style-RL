@@ -12,6 +12,8 @@ import pygame
 from geometry_env import (
     DEFAULT_SHAPING_COEF, REWARD_MODES, VIEWPORT_SCALE, VIEWPORT_WIDTH, GeometryDashEnv, camera_left,
 )
+
+from hand_levels import HAND_LEVELS
 from levels import DIFFICULTIES, generate_level
 from smoke_test import heuristic_action
 
@@ -47,13 +49,18 @@ def main():
     parser.add_argument('--reward-mode', choices=REWARD_MODES, default='sparse')
     parser.add_argument('--difficulty', choices=DIFFICULTIES)
     parser.add_argument('--level-seed', type=int)
+    parser.add_argument('--hand-level', choices=[level.name for level in HAND_LEVELS],
+                        help='a hand-designed layout from hand_levels.py')
     args = parser.parse_args()
     if not (1 <= args.fps <= 240):
         parser.error('--fps must be between 1 and 240')
 
+    if args.hand_level and (args.difficulty or args.level_seed is not None):
+        parser.error('--hand-level cannot be combined with --difficulty or --level-seed')
     if bool(args.difficulty) != (args.level_seed is not None):
         parser.error('--difficulty and --level-seed must be supplied together')
     layout = generate_level(args.difficulty, args.level_seed) if args.difficulty else None
+    hand = next((level for level in HAND_LEVELS if level.name == args.hand_level), None)
     model = None
     if args.mode == 'ppo':
         if not Path(args.model).exists():
@@ -61,7 +68,7 @@ def main():
         from stable_baselines3 import PPO
         model = PPO.load(args.model, device='cpu')
     env = GeometryDashEnv(
-        reward_mode=args.reward_mode, obstacles=layout.obstacles if layout else None,
+        reward_mode=args.reward_mode, obstacles=hand.obstacles if hand else (layout.obstacles if layout else None),
         distance_mode=getattr(model, "distance_mode", "normalized"),
         observation_mode=getattr(model, "observation_mode", "local"),
         progress_coef=getattr(model, "shaping_coef", DEFAULT_SHAPING_COEF),
@@ -77,6 +84,8 @@ def main():
     caption = f"CS 175 Geometry Dash — {args.mode.upper()}"
     if layout:
         caption += f" — {layout.id}"
+    elif hand:
+        caption += f" — hand: {hand.name}"
     pygame.display.set_caption(caption)
     clock = pygame.time.Clock()
     font = pygame.font.SysFont('arial', 20)
