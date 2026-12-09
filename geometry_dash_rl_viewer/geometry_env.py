@@ -6,7 +6,10 @@ import gymnasium as gym
 from gymnasium import spaces
 
 DISTANCE_MODES = ("normalized", "steps")
-OBSERVATION_MODES = ("local", "screen")
+REWARD_MODES = ("sparse", "shaped", "clearance")
+DEFAULT_SHAPING_COEF = 0.01
+LOOKAHEAD_SPIKES = {"local": 2, "four-spikes": 4}
+OBSERVATION_MODES = (*LOOKAHEAD_SPIKES, "screen")
 VIEWPORT_WIDTH = 1000
 VIEWPORT_SCALE = 35.0  # pixels per world unit
 SCREEN_SPIKE_SLOTS = 16  # At most eight double-spike groups on a generated level.
@@ -21,11 +24,11 @@ class GeometryDashEnv(gym.Env):
     metadata = {"render_modes": ["ansi"]}
 
     def __init__(self, reward_mode="sparse", obstacles=None, max_steps=350,
-                 progress_coef=0.01, reference_distance=None, distance_mode="normalized",
+                 progress_coef=DEFAULT_SHAPING_COEF, reference_distance=None, distance_mode="normalized",
                  observation_mode="local"):
         super().__init__()
-        if reward_mode not in ("sparse", "shaped"):
-            raise ValueError("reward_mode must be sparse or shaped")
+        if reward_mode not in REWARD_MODES:
+            raise ValueError(f"reward_mode must be one of {REWARD_MODES}")
         if distance_mode not in DISTANCE_MODES:
             raise ValueError(f"distance_mode must be one of {DISTANCE_MODES}")
         if observation_mode not in OBSERVATION_MODES:
@@ -39,9 +42,8 @@ class GeometryDashEnv(gym.Env):
         self.jump_speed = 0.37
         self.level_end = 25.0
         self.max_steps = max_steps
-        # Shaped reward = progress_coef * (distance advanced this step / reference_distance).
-        # Default reference distance is the whole level, so total shaping over a level is
-        # at most progress_coef (small vs. the +/-1 terminal reward).
+        # The coefficient caps the total clearance bonus and, with the default
+        # reference distance of one level, the total forward-progress bonus.
         self.progress_coef = progress_coef
         self.reference_distance = reference_distance or self.level_end
         # (front position, obstacle width, obstacle height) in abstract units
@@ -50,23 +52,26 @@ class GeometryDashEnv(gym.Env):
         self.obstacles = tuple(sorted(obstacles))
         self.action_space = spaces.Discrete(2)  # 0=wait, 1=jump if grounded
         # Both formats start with height, vertical velocity, and grounded state.
-        # Local adds two distance/height pairs. Screen adds the finish and spike geometry.
-        size = 7 if observation_mode == "local" else 4 + 3 * SCREEN_SPIKE_SLOTS
+        # Lookahead adds distance/height pairs. Screen adds the finish and spike geometry.
+        if observation_mode == "screen":
+            size = 4 + 3 * SCREEN_SPIKE_SLOTS
+        else:
+            size = 3 + 2 * LOOKAHEAD_SPIKES[observation_mode]
         self.observation_space = spaces.Box(-np.inf, np.inf, shape=(size,), dtype=np.float32)
         self.x = self.y = self.vy = 0.0
-        self.steps = 0
+        self.steps = self.spikes_cleared = 0
 
     def _obs(self):
         player = [self.y, self.vy, float(self.y <= 0.0)]
         if self.observation_mode == "screen":
             return np.asarray(player + self._screen_features(), dtype=np.float32)
-        upcoming = [(pos, width, height) for pos, width, height in self.obstacles
-                    if pos + width >= self.x]
+        slots = LOOKAHEAD_SPIKES[self.observation_mode]
+        upcoming = [(pos, height) for pos, width, height in self.obstacles
+                    if pos + width >= self.x][:slots]
         features = []
-        for pos, width, height in upcoming[:2]:
-            features += [(pos - self.x) / self.distance_scale, height]
-        while len(features) < 4:    # no obstacle left: far away, zero height
-            features += [25.0 / self.distance_scale, 0.0]
+        for pos, height in upcoming:
+            features.extend(((pos - self.x) / self.distance_scale, height))
+        features.extend([25.0 / self.distance_scale, 0.0] * (slots - len(upcoming)))
         return np.asarray(player + features, dtype=np.float32)
 
     def _screen_features(self):
@@ -87,7 +92,7 @@ class GeometryDashEnv(gym.Env):
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         self.x = self.y = self.vy = 0.0
-        self.steps = 0
+        self.steps = self.spikes_cleared = 0
         return self._obs(), {"progress": 0.0, "success": False}
 
     def advance(self, x, y, vy, action):
@@ -106,16 +111,25 @@ class GeometryDashEnv(gym.Env):
     def step(self, action):
         if not self.action_space.contains(action):
             raise ValueError(f"Invalid action: {action}")
+        previous_x = self.x
         self.x, self.y, self.vy, collided = self.advance(self.x, self.y, self.vy, int(action))
         self.steps += 1
         success = self.x >= self.level_end and not collided
         terminated = bool(collided or success)
         truncated = bool(self.steps >= self.max_steps and not terminated)
         reward = 1.0 if success else -1.0 if collided else 0.0
-        if self.reward_mode == "shaped" and not terminated:
-            reward += self.progress_coef * (self.speed / self.reference_distance)
+        cleared = 0
+        if not collided:
+            cleared = sum(previous_x <= pos + width < self.x for pos, width, _ in self.obstacles)
+            self.spikes_cleared += cleared
+        if not terminated:
+            if self.reward_mode == "shaped":
+                reward += self.progress_coef * (self.speed / self.reference_distance)
+            elif self.reward_mode == "clearance" and cleared:
+                reward += self.progress_coef * cleared / len(self.obstacles)
         info = {"progress": min(self.x / self.level_end, 1.0),
-                "success": success, "collision": collided, "steps": self.steps}
+                "success": success, "collision": collided, "steps": self.steps,
+                "spikes_cleared": self.spikes_cleared}
         return self._obs(), float(reward), terminated, truncated, info
 
     def render(self):

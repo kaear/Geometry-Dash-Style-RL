@@ -11,7 +11,7 @@ A simplified **Geometry Dash-inspired game environment** for a CS 175 reinforcem
 - **Seven-dimensional observation vector:** player height, vertical velocity, grounded indicator, and distance and height for each of the next two obstacles
 - **Fixed introductory level** containing three spikes; episodes terminate on collision or completion, or truncate at a step limit
 - **Seeded easy, medium, and hard levels** with feasibility checks and separate train, validation, and test splits
-- **Two reward modes:** sparse terminal rewards (`+1` for completion, `-1` for collision) and shaped rewards (the same terminal rewards plus `0.01 × distance advanced / reference distance` on nonterminal steps by default)
+- **Three reward modes:** sparse terminal rewards (`+1` for completion, `-1` for collision), forward-progress shaping (`shaped`), and spike-clearance shaping (`clearance`). The default shaping budget is 0.01 per level.
 - **Random and heuristic baselines** and a Gymnasium API check (`smoke_test.py`)
 - **Initial PPO training** using Stable-Baselines3 (`train_ppo.py`)
 - **Pygame viewer** for manual play or watching random, heuristic, and PPO agents (`view_game.py`)
@@ -331,11 +331,59 @@ All three screen runs stayed on easy. Their best easy validation completion coun
 
 The local format performed better under this budget and curriculum. The screen policies never trained on hard, so the pilot measures the effect of the observation format on the entire curriculum. The original test set was not evaluated. Checkpoints, logs, diagnostic layouts, and per-seed results are under `runs/screen-observation-pilot/`.
 
+### Follow-up: four-spike lookahead
+
+The `four-spikes` mode extends the existing two-spike observation to four distance and height pairs. It has 11 features, and the first seven match the local observation. This lets the agent see beyond a double-spike pair while keeping the same types of inputs and distance scaling. The evaluator and viewer read this mode from the PPO checkpoint.
+
+The comparison uses the same seeds (44–46), normalized distances, shaped rewards, validation-gated curriculum, and 307,200-step budget as the screen pilot. It reuses the original two-spike checkpoints as controls and selects checkpoints by hard-validation completion with progress as the tie-breaker.
+
+```bash
+for seed in 44 45 46; do
+  python train_ppo.py --curriculum --observation-mode four-spikes --reward-mode shaped \
+    --seed "$seed" --timesteps 307200 --eval-every 10240 --save-best \
+    --output "runs/four-spike-pilot/four-spikes-${seed}.zip"
+done
+```
+
+All six runs reached hard. The four-spike runs reached it at 245,760, 163,840, and 215,040 steps for seeds 44, 45, and 46. We evaluated the selected checkpoints on validation and on 32 fresh hard layouts from seeds 4400–4431. The layouts were distinct from all study and earlier follow-up layouts.
+
+| Lookahead | Hard validation completions | Mean progress | New-layout completions | Mean progress |
+| --- | ---: | ---: | ---: | ---: |
+| Two spikes | 3/48 | 48.1% | 3/96 | 44.4% |
+| Four spikes | 4/48 | 48.7% | 3/96 | 44.5% |
+
+On the fresh layouts, each checkpoint cleared one level. Four-spike progress changed by −3.8, −3.5, and +7.7 percentage points across seeds. The average was close to the two-spike baseline, and the effect varied by seed. Two-spike lookahead remains the default. The original test split was not evaluated. Checkpoints, logs, diagnostic layouts, and per-seed results are under `runs/four-spike-pilot/`.
+
+### Follow-up: reward for clearing spikes
+
+Forward-progress shaping pays a small bonus for each step survived. Clearance shaping pays a bonus once per spike when the player moves past its trailing edge without colliding. Each clearance pays the shaping coefficient divided by the number of spikes in the layout, so a full clear can earn the same total bonus on different layouts. Both modes retain the same terminal rewards.
+
+The pilot gives both modes a shaping budget of 0.10 per level. It uses normalized two-spike observations, validation-gated curriculum, seeds 44–46, and 307,200 training steps. Checkpoint selection uses hard-validation completion first and mean progress second. The comparison also measures how many spikes each policy clears per attempt.
+
+```bash
+for reward_mode in shaped clearance; do
+  for seed in 44 45 46; do
+    python train_ppo.py --curriculum --reward-mode "$reward_mode" --shaping-coef 0.10 \
+      --seed "$seed" --timesteps 307200 --eval-every 10240 --save-best \
+      --output "runs/clearance-reward-pilot/${reward_mode}-${seed}.zip"
+  done
+done
+```
+
+We evaluated each selected checkpoint on hard validation and on 32 fresh hard layouts with seeds 4500–4531, verified distinct from the original study and all earlier follow-ups.
+
+| Shaping signal | Hard validation completions | New-layout completions | New-layout mean progress | Mean spikes cleared |
+| --- | ---: | ---: | ---: | ---: |
+| Forward progress | 2/48 | 4/96 | 42.9% | 3.11 |
+| Spike clearance | 2/48 | 7/96 | 44.7% | 3.31 |
+
+Clearance tied or exceeded progress shaping on fresh-layout completions in all three seeds. Both conditions tied on hard-validation completion, and only one run in each condition reached hard during training. Those results make clearance a candidate for a follow-up comparison on new training seeds. The original test split was not evaluated. Checkpoints, curves, diagnostic layouts, and per-seed results are under `runs/clearance-reward-pilot/`.
+
 ## Implementation notes and limitations
 
 - The three-spike level and physics constants are provisional. The simulator is not intended as an exact reproduction of the original game.
 - Collisions are checked using simplified obstacle geometry rather than pixel-perfect sprite hitboxes.
-- Because forward speed is fixed, shaping gives the same bonus on each nonterminal step and rewards surviving longer. The default reference distance is the level length.
+- Because forward speed is fixed, forward-progress shaping gives the same bonus on each nonterminal step and rewards surviving longer. The default reference distance is the level length.
 - Difficulty profiles set spike patterns and spacing. The solver verifies that each layout can be completed. Agent performance will show how challenging each profile is in practice.
 - The Pygame window is for inspection and demonstration. Headless Gymnasium stepping is used for training.
 

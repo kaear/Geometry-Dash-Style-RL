@@ -14,7 +14,7 @@ class TrainingValidation(BaseCallback):
     FIELDS = (
         "timesteps", "seed", "strategy", "reward_mode", "training_difficulty",
         "validation_difficulty", "next_difficulty", "episodes", "completions",
-        "collisions", "completion_rate", "mean_progress", "mean_return",
+        "collisions", "completion_rate", "mean_progress", "mean_return", "mean_spikes_cleared",
     )
 
     def __init__(self, env, curriculum, every, log_file, seed, best_checkpoint=None,
@@ -39,7 +39,8 @@ class TrainingValidation(BaseCallback):
         }
         self.validation_env = GeometryDashEnv(reward_mode=env.reward_mode,
                                               distance_mode=env.distance_mode,
-                                              observation_mode=env.observation_mode)
+                                              observation_mode=env.observation_mode,
+                                              progress_coef=env.progress_coef)
 
     def _on_rollout_start(self):
         # PPO has finished updating on the preceding rollout at this point.

@@ -1,9 +1,12 @@
 """Train PPO on the fixed level, one difficulty, or an advancing curriculum."""
 import argparse
+from math import isfinite
 from pathlib import Path
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
-from geometry_env import DISTANCE_MODES, OBSERVATION_MODES, GeometryDashEnv
+from geometry_env import (
+    DEFAULT_SHAPING_COEF, DISTANCE_MODES, OBSERVATION_MODES, REWARD_MODES, GeometryDashEnv,
+)
 from levels import DIFFICULTIES, TrainingLevelEnv
 from training_validation import TrainingValidation
 
@@ -23,12 +26,16 @@ if __name__ == "__main__":
                         help="validation interval in environment steps for generated levels")
     parser.add_argument("--save-best", action="store_true",
                         help="also save the checkpoint with the best hard-validation score")
-    parser.add_argument("--reward-mode", choices=("sparse", "shaped"), default="sparse")
+    parser.add_argument("--reward-mode", choices=REWARD_MODES, default="sparse")
+    parser.add_argument("--shaping-coef", type=float, default=DEFAULT_SHAPING_COEF,
+                        help="maximum shaping bonus per level")
     parser.add_argument("--distance-mode", choices=DISTANCE_MODES, default="normalized")
     parser.add_argument("--observation-mode", choices=OBSERVATION_MODES, default="local")
     args = parser.parse_args()
     if args.timesteps < 1 or args.seed < 0:
         parser.error("timesteps must be positive and seed must be nonnegative")
+    if not isfinite(args.shaping_coef) or args.shaping_coef < 0:
+        parser.error("--shaping-coef must be finite and nonnegative")
     if args.curriculum_steps:
         if not args.curriculum:
             parser.error("--curriculum-steps requires --curriculum")
@@ -42,22 +49,23 @@ if __name__ == "__main__":
         parser.error("--save-best requires --curriculum or --difficulty")
     if args.output is None and (difficulty or args.reward_mode != "sparse"
                                 or args.distance_mode != "normalized" or args.observation_mode != "local"):
-        parser.error("--output is required for generated levels, shaped rewards, or adjusted observations")
+        parser.error("--output is required for generated levels, reward shaping, or adjusted observations")
     if args.eval_every < ROLLOUT_STEPS or args.eval_every % ROLLOUT_STEPS:
         parser.error(f"--eval-every must be a positive multiple of {ROLLOUT_STEPS}")
     output = args.output or Path("models/ppo_fixed_level_v2.zip")
     output.parent.mkdir(parents=True, exist_ok=True)
+    env_options = dict(reward_mode=args.reward_mode, distance_mode=args.distance_mode,
+                       observation_mode=args.observation_mode, progress_coef=args.shaping_coef)
     if difficulty:
-        env = TrainingLevelEnv(difficulty, reward_mode=args.reward_mode,
-                               distance_mode=args.distance_mode, observation_mode=args.observation_mode)
+        env = TrainingLevelEnv(difficulty, **env_options)
     else:
-        env = GeometryDashEnv(reward_mode=args.reward_mode, distance_mode=args.distance_mode,
-                              observation_mode=args.observation_mode)
+        env = GeometryDashEnv(**env_options)
     monitored_env = Monitor(env)
     model = PPO("MlpPolicy", monitored_env, seed=args.seed, n_steps=ROLLOUT_STEPS,
                 verbose=1, device="cpu")
     model.distance_mode = args.distance_mode
     model.observation_mode = args.observation_mode
+    model.shaping_coef = args.shaping_coef
     if args.curriculum_steps:
         model.curriculum_steps = args.curriculum_steps
     if difficulty:

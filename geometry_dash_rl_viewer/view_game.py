@@ -9,7 +9,9 @@ import argparse
 from pathlib import Path
 
 import pygame
-from geometry_env import VIEWPORT_SCALE, VIEWPORT_WIDTH, GeometryDashEnv, camera_left
+from geometry_env import (
+    DEFAULT_SHAPING_COEF, REWARD_MODES, VIEWPORT_SCALE, VIEWPORT_WIDTH, GeometryDashEnv, camera_left,
+)
 from levels import DIFFICULTIES, generate_level
 from smoke_test import heuristic_action
 
@@ -42,7 +44,7 @@ def main():
     parser.add_argument('--mode', choices=['manual', 'random', 'heuristic', 'ppo'], default='manual')
     parser.add_argument('--model', default='models/ppo_fixed_level_v2.zip')
     parser.add_argument('--fps', type=int, default=45, help='Simulation steps per second, 1-240')
-    parser.add_argument('--reward-mode', choices=['sparse', 'shaped'], default='sparse')
+    parser.add_argument('--reward-mode', choices=REWARD_MODES, default='sparse')
     parser.add_argument('--difficulty', choices=DIFFICULTIES)
     parser.add_argument('--level-seed', type=int)
     args = parser.parse_args()
@@ -62,6 +64,7 @@ def main():
         reward_mode=args.reward_mode, obstacles=layout.obstacles if layout else None,
         distance_mode=getattr(model, "distance_mode", "normalized"),
         observation_mode=getattr(model, "observation_mode", "local"),
+        progress_coef=getattr(model, "shaping_coef", DEFAULT_SHAPING_COEF),
     )
     if model is not None and model.observation_space != env.observation_space:
         parser.error(

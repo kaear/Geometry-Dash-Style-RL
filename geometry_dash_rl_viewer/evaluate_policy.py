@@ -5,14 +5,14 @@ from statistics import mean
 
 from stable_baselines3 import PPO
 
-from geometry_env import GeometryDashEnv
+from geometry_env import DEFAULT_SHAPING_COEF, REWARD_MODES, GeometryDashEnv
 from levels import DIFFICULTIES, SPLIT_SEEDS, load_split
 from smoke_test import heuristic_action
 
 
 def evaluate(env, choose_action, levels, seed=1000):
     completions = collisions = 0
-    progresses, returns = [], []
+    progresses, returns, spike_counts = [], [], []
     for episode, level in enumerate(levels):
         if level is not None:
             env.obstacles = level.obstacles
@@ -26,6 +26,7 @@ def evaluate(env, choose_action, levels, seed=1000):
                 collisions += info["collision"]
                 progresses.append(info["progress"])
                 returns.append(episode_return)
+                spike_counts.append(info["spikes_cleared"])
                 break
     return {
         "episodes": len(returns),
@@ -34,6 +35,7 @@ def evaluate(env, choose_action, levels, seed=1000):
         "completion_rate": completions / len(returns),
         "mean_progress": mean(progresses),
         "mean_return": mean(returns),
+        "mean_spikes_cleared": mean(spike_counts),
     }
 
 
@@ -44,7 +46,7 @@ def main():
     parser.add_argument("--episodes", type=int)
     parser.add_argument("--seed", type=int, default=1000)
     parser.add_argument("--stochastic", action="store_true", help="sample PPO actions")
-    parser.add_argument("--reward-mode", choices=("sparse", "shaped"), default="sparse")
+    parser.add_argument("--reward-mode", choices=REWARD_MODES, default="sparse")
     parser.add_argument("--difficulty", choices=DIFFICULTIES)
     parser.add_argument("--split", choices=SPLIT_SEEDS)
     args = parser.parse_args()
@@ -66,7 +68,8 @@ def main():
         model = PPO.load(args.model, device="cpu")
     distance_mode = getattr(model, "distance_mode", "normalized")
     env = GeometryDashEnv(reward_mode=args.reward_mode, distance_mode=distance_mode,
-                          observation_mode=getattr(model, "observation_mode", "local"))
+                          observation_mode=getattr(model, "observation_mode", "local"),
+                          progress_coef=getattr(model, "shaping_coef", DEFAULT_SHAPING_COEF))
     levels = load_split(args.difficulty, args.split) if args.split else (None,) * episodes
     env.action_space.seed(args.seed)
     if args.mode == "random":
@@ -97,6 +100,7 @@ def main():
     print(f"Collisions: {collisions}/{episodes} ({collisions / episodes:.1%})")
     print(f"Mean progress: {result['mean_progress']:.1%}")
     print(f"Mean return: {result['mean_return']:.4f}")
+    print(f"Mean spikes cleared: {result['mean_spikes_cleared']:.2f}")
     env.close()
 
 

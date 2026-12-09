@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from random import Random
 
-from geometry_env import GeometryDashEnv
+from geometry_env import DEFAULT_SHAPING_COEF, GeometryDashEnv
 
 
 @dataclass(frozen=True)
@@ -103,10 +103,11 @@ class TrainingLevelEnv(GeometryDashEnv):
     """Sample a layout from a single difficulty's training split at each reset."""
 
     def __init__(self, difficulty, reward_mode="sparse", distance_mode="normalized",
-                 observation_mode="local"):
+                 observation_mode="local", progress_coef=DEFAULT_SHAPING_COEF):
         self.set_difficulty(difficulty)
         super().__init__(reward_mode=reward_mode, obstacles=self.levels[0].obstacles,
-                         distance_mode=distance_mode, observation_mode=observation_mode)
+                         distance_mode=distance_mode, observation_mode=observation_mode,
+                         progress_coef=progress_coef)
 
     def set_difficulty(self, difficulty):
         """Change the layout pool for future resets."""
