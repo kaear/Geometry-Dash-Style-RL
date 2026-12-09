@@ -415,33 +415,6 @@ The warm-started PPO checkpoints went farther on the fresh layouts for all three
 - Difficulty profiles set spike patterns and spacing. The solver verifies that each layout can be completed. Agent performance will show how challenging each profile is in practice.
 - The Pygame window is for inspection and demonstration. Headless Gymnasium stepping is used for training.
 
-## Reference clone audit
-
-We reviewed [anaygoenka/GeometryDash](https://github.com/anaygoenka/GeometryDash), the MIT-licensed browser clone named in our proposal, as a gameplay reference. It is written in vanilla JavaScript, HTML and Canvas, with all game logic in `game.js`. It includes cube and ship modes, jump pads and orbs, portals, speed zones, practice mode, and forgiving spike hitboxes. Its only automation hook is `actions.json`, a scripted input replay.
-
-### What we examined
-
-- **Movement and jump:** The clone uses frame-based physics at 60 FPS. The player is 38 px, gravity is 0.95 px/frame², jump velocity is -13 px/frame, and cube-mode speed is 6.2 px/frame (4.2 to 11.5 across speed zones).
-- **Collision:** Spikes are 36 × 30 px triangles. A hit is tested by checking five sample points on the player (four corners inset by `COL_SHRINK` = 8 px, plus the center) against the triangle, so near-misses on a spike's corners do not count as hits. Blocks use rectangle overlap.
-- **Level definition:** The clone has three hand-authored levels, each built by a function (`buildLevel1` to `buildLevel3`) that places obstacle objects such as `{type: "spike", x: 700}` at hand-chosen positions and ends with a `finish` object. Spacing follows rules derived from the jump physics. There is no random or procedural generation.
-
-### Why we did not adapt it
-
-- The clone runs in a browser and has no headless interface. It exposes no observations, rewards, `reset()` or `step()`.
-- Our experiments need thousands of fast, seeded, deterministic episodes (12 runs of 512,000 steps), and bridging a browser game to Python would add a JavaScript runtime and make seeding harder.
-- Most of its features (ship mode, portals, orbs, pads, speed zones, moving obstacles) fall outside our cube-only core experiments.
-- Its levels are three fixed hand-authored layouts. Our study needs many seeded levels with separate training, validation and test sets, which required our own generator.
-
-As the proposal's fallback allows, we wrote a minimal Python simulator (`geometry_env.py`) with simplified physics: fixed horizontal speed, gravity, a binary jump available only when grounded, and rectangular spike collision. The clone served as a gameplay reference only.
-
-### Differences from our simulator
-
-Our physics constants were chosen independently and were not calibrated against the clone. The clone also differs in two other ways: spikes are triangles tested against an inset player box (ours are rectangular regions), and its three levels are hand-authored (ours are seeded and solver-verified). By our estimate, the clone's jump carries the player about 4.7 to 5.0 spike widths, compared with 6.2 in our simulator, so our jump is relatively longer than the clone's.
-
-### Code reuse
-
-No code from the clone was copied into this repository. 
-
 ## Tools and attribution
 
 - [Gymnasium](https://gymnasium.farama.org/) — environment interface
@@ -449,4 +422,4 @@ No code from the clone was copied into this repository.
 - [Pygame](https://www.pygame.org/) — game visualization and manual controls
 - [Geometry Dash](https://www.robtopgames.com/) — gameplay inspiration
 
-The [anaygoenka/GeometryDash](https://github.com/anaygoenka/GeometryDash) browser clone was discussed as a potential gameplay reference, but **no code from that repository was incorporated into this starter**. Attribute any third-party source code you add in the future.
+The [anaygoenka/GeometryDash](https://github.com/anaygoenka/GeometryDash) browser clone was discussed as a potential gameplay reference, but **no code from that repository was incorporated into this starter**. 
