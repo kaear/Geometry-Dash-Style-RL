@@ -31,9 +31,13 @@ if __name__ == "__main__":
                         help="warm-start the policy from solver demonstrations before PPO")
     parser.add_argument("--recovery-rounds", type=int, default=0,
                         help="collect and learn from solver labels on states reached by the policy")
+    parser.add_argument("--checkpoint-start-prob", type=float, default=0.0,
+                        help="probability of a solver-verified mid-level start during training")
     parser.add_argument("--reward-mode", choices=REWARD_MODES, default="sparse")
     parser.add_argument("--shaping-coef", type=float, default=DEFAULT_SHAPING_COEF,
                         help="maximum shaping bonus per level")
+    parser.add_argument("--early-jump-penalty", type=float, default=0.0,
+                        help="penalty for jumping too early to clear the first spike during training")
     parser.add_argument("--distance-mode", choices=DISTANCE_MODES, default="normalized")
     parser.add_argument("--observation-mode", choices=OBSERVATION_MODES, default="local")
     args = parser.parse_args()
@@ -41,6 +45,8 @@ if __name__ == "__main__":
         parser.error("timesteps must be positive and seed must be nonnegative")
     if not isfinite(args.shaping_coef) or args.shaping_coef < 0:
         parser.error("--shaping-coef must be finite and nonnegative")
+    if not isfinite(args.early_jump_penalty) or args.early_jump_penalty < 0:
+        parser.error("--early-jump-penalty must be finite and nonnegative")
     if args.curriculum_steps:
         if not args.curriculum:
             parser.error("--curriculum-steps requires --curriculum")
@@ -50,6 +56,8 @@ if __name__ == "__main__":
         if medium_step % ROLLOUT_STEPS or hard_step % ROLLOUT_STEPS:
             parser.error(f"curriculum steps must be multiples of {ROLLOUT_STEPS}")
     difficulty = "easy" if args.curriculum else args.difficulty
+    if not 0 <= args.checkpoint_start_prob <= 1 or (args.checkpoint_start_prob and not difficulty):
+        parser.error("--checkpoint-start-prob must be between 0 and 1 and requires generated levels")
     if args.imitation_epochs < 0 or (args.imitation_epochs and not difficulty):
         parser.error("--imitation-epochs must be nonnegative and requires generated levels")
     if args.recovery_rounds < 0 or (args.recovery_rounds and not args.imitation_epochs):
@@ -57,16 +65,19 @@ if __name__ == "__main__":
     if args.save_best and not difficulty:
         parser.error("--save-best requires --curriculum or --difficulty")
     if args.output is None and (difficulty or args.reward_mode != "sparse"
-                                or args.distance_mode != "normalized" or args.observation_mode != "local"):
+                                or args.distance_mode != "normalized" or args.observation_mode != "local"
+                                or args.early_jump_penalty):
         parser.error("--output is required for generated levels, reward shaping, or adjusted observations")
     if args.eval_every < ROLLOUT_STEPS or args.eval_every % ROLLOUT_STEPS:
         parser.error(f"--eval-every must be a positive multiple of {ROLLOUT_STEPS}")
     output = args.output or Path("models/ppo_fixed_level_v2.zip")
     output.parent.mkdir(parents=True, exist_ok=True)
     env_options = dict(reward_mode=args.reward_mode, distance_mode=args.distance_mode,
-                       observation_mode=args.observation_mode, progress_coef=args.shaping_coef)
+                       observation_mode=args.observation_mode, progress_coef=args.shaping_coef,
+                       early_jump_penalty=args.early_jump_penalty)
     if difficulty:
-        env = TrainingLevelEnv(difficulty, **env_options)
+        env = TrainingLevelEnv(difficulty, checkpoint_start_prob=args.checkpoint_start_prob,
+                               **env_options)
     else:
         env = GeometryDashEnv(**env_options)
     monitored_env = Monitor(env)
@@ -75,6 +86,10 @@ if __name__ == "__main__":
     model.distance_mode = args.distance_mode
     model.observation_mode = args.observation_mode
     model.shaping_coef = args.shaping_coef
+    if args.checkpoint_start_prob:
+        model.checkpoint_start_prob = args.checkpoint_start_prob
+    if args.early_jump_penalty:
+        model.early_jump_penalty = args.early_jump_penalty
     if args.imitation_epochs:
         model.imitation_epochs = args.imitation_epochs
         model.recovery_rounds = args.recovery_rounds

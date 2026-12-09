@@ -1,6 +1,8 @@
 """Minimal Geometry Dash-style Gymnasium environment for CS 175.
 Original starter scaffold; intentionally simplified and independent of browser clone.
 """
+from math import floor, isfinite, sqrt
+
 import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
@@ -25,7 +27,7 @@ class GeometryDashEnv(gym.Env):
 
     def __init__(self, reward_mode="sparse", obstacles=None, max_steps=350,
                  progress_coef=DEFAULT_SHAPING_COEF, reference_distance=None, distance_mode="normalized",
-                 observation_mode="local"):
+                 observation_mode="local", early_jump_penalty=0.0):
         super().__init__()
         if reward_mode not in REWARD_MODES:
             raise ValueError(f"reward_mode must be one of {REWARD_MODES}")
@@ -33,9 +35,12 @@ class GeometryDashEnv(gym.Env):
             raise ValueError(f"distance_mode must be one of {DISTANCE_MODES}")
         if observation_mode not in OBSERVATION_MODES:
             raise ValueError(f"observation_mode must be one of {OBSERVATION_MODES}")
+        if not isfinite(early_jump_penalty) or early_jump_penalty < 0:
+            raise ValueError("early_jump_penalty must be finite and nonnegative")
         self.reward_mode = reward_mode
         self.distance_mode = distance_mode
         self.observation_mode = observation_mode
+        self.early_jump_penalty = early_jump_penalty
         self.speed = 0.15
         self.distance_scale = self.speed if distance_mode == "steps" else 25.0
         self.gravity = 0.025
@@ -108,10 +113,30 @@ class GeometryDashEnv(gym.Env):
                        for pos, width, height in self.obstacles)
         return next_x, y, vy, collided
 
+    def opening_jump_too_early(self):
+        """Check whether a jump now would descend too soon to clear the first spike."""
+        if self.y > 0.0 or not self.obstacles:
+            return False
+        pos, width, height = self.obstacles[0]
+        if self.x >= pos or height <= 0.0:
+            return False
+        # Discrete jump height after n frames is n*(jump_speed - gravity/2) - gravity*n²/2.
+        linear = self.jump_speed - self.gravity / 2
+        discriminant = linear ** 2 - 2 * self.gravity * height
+        if discriminant < 0:
+            return False
+        last_clear_frame = floor((linear + sqrt(discriminant)) / self.gravity)
+        # Match the simulator's repeated additions and strict trailing-edge check.
+        safe_x = self.x
+        for _ in range(last_clear_frame):
+            safe_x += self.speed
+        return safe_x <= pos + width
+
     def step(self, action):
         if not self.action_space.contains(action):
             raise ValueError(f"Invalid action: {action}")
         previous_x = self.x
+        early_jump = self.early_jump_penalty and action == 1 and self.opening_jump_too_early()
         self.x, self.y, self.vy, collided = self.advance(self.x, self.y, self.vy, int(action))
         self.steps += 1
         success = self.x >= self.level_end and not collided
@@ -127,6 +152,8 @@ class GeometryDashEnv(gym.Env):
                 reward += self.progress_coef * (self.speed / self.reference_distance)
             elif self.reward_mode == "clearance" and cleared:
                 reward += self.progress_coef * cleared / len(self.obstacles)
+            if early_jump:
+                reward -= self.early_jump_penalty
         info = {"progress": min(self.x / self.level_end, 1.0),
                 "success": success, "collision": collided, "steps": self.steps,
                 "spikes_cleared": self.spikes_cleared}

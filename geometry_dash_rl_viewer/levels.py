@@ -100,26 +100,59 @@ def load_split(difficulty, split):
     return tuple(generate_level(difficulty, seed) for seed in SPLIT_SEEDS[split])
 
 
+def checkpoint_positions(level):
+    """Pick grounded positions near the quarter marks along a successful replay."""
+    env = GeometryDashEnv(obstacles=level.obstacles)
+    solution = find_solution(env)
+    if solution is None:
+        raise ValueError(f"No solution found for training layout {level.id}")
+    env.reset()
+    positions = []
+    last_spike = level.obstacles[-1][0]
+    for action in solution:
+        if 0.0 < env.x < last_spike and env.y == 0.0:
+            positions.append(env.x)
+        env.step(action)
+    env.close()
+    if not positions:
+        return ()
+    targets = (env.level_end * fraction for fraction in (0.25, 0.5, 0.75))
+    return tuple(dict.fromkeys(
+        min(positions, key=lambda x: abs(x - target)) for target in targets
+    ))
+
+
 class TrainingLevelEnv(GeometryDashEnv):
     """Sample a layout from a single difficulty's training split at each reset."""
 
     def __init__(self, difficulty, reward_mode="sparse", distance_mode="normalized",
-                 observation_mode="local", progress_coef=DEFAULT_SHAPING_COEF):
+                 observation_mode="local", progress_coef=DEFAULT_SHAPING_COEF,
+                 checkpoint_start_prob=0.0, early_jump_penalty=0.0):
+        if not 0 <= checkpoint_start_prob <= 1:
+            raise ValueError("checkpoint_start_prob must be between 0 and 1")
+        self.checkpoint_start_prob = checkpoint_start_prob
         self.set_difficulty(difficulty)
         super().__init__(reward_mode=reward_mode, obstacles=self.levels[0].obstacles,
                          distance_mode=distance_mode, observation_mode=observation_mode,
-                         progress_coef=progress_coef)
+                         progress_coef=progress_coef, early_jump_penalty=early_jump_penalty)
 
     def set_difficulty(self, difficulty):
         """Change the layout pool for future resets."""
         self.levels = load_split(difficulty, "train")
         self.difficulty = difficulty
+        if self.checkpoint_start_prob:
+            self.checkpoints = {level.id: checkpoint_positions(level) for level in self.levels}
 
     def reset(self, *, seed=None, options=None):
-        super().reset(seed=seed, options=options)
+        _, info = super().reset(seed=seed, options=options)
         level = self.levels[self.np_random.integers(len(self.levels))]
         self.obstacles = level.obstacles
-        return self._obs(), {"progress": 0.0, "success": False, "level_id": level.id}
+        if self.checkpoint_start_prob and self.np_random.random() < self.checkpoint_start_prob:
+            positions = self.checkpoints[level.id]
+            if positions:
+                self.x = float(self.np_random.choice(positions))
+        info.update(progress=self.x / self.level_end, level_id=level.id)
+        return self._obs(), info
 
 
 def build_manifest():

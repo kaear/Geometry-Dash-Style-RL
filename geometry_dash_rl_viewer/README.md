@@ -461,6 +461,57 @@ The selected checkpoints played hard validation and 32 fresh hard layouts from s
 
 All five fresh-layout PPO completions came from seed 45. PPO reached farther than DQN for each matched seed. At the final training step, all three DQN runs averaged 17.1% progress and cleared zero spikes on hard validation. Their selected checkpoints came earlier, at 10,240, 40,960, and 10,240 steps for seeds 44–46. These results apply to the DQN settings above. The original test split was not evaluated. Checkpoints, validation curves, diagnostic layouts, and per-seed results are under `runs/dqn-pilot/`.
 
+### Follow-up: train from mid-level checkpoints
+
+Use `--checkpoint-start-prob` to mix normal starts with mid-level starts during PPO training. The solver supplies a successful trajectory for each training layout. A checkpoint is the grounded position nearest to 25%, 50%, or 75% of the course along that trajectory, with at least one spike ahead. On a checkpoint reset, the agent starts from rest and receives clearance bonuses only for spikes cleared after that reset. Validation and evaluation always start at spawn.
+
+The pilot compares a 0.5 probability of a checkpoint start with the spawn-only PPO runs from the solver-imitation pilot. Both train directly on hard layouts with normalized two-spike observations, 0.10 clearance shaping, seeds 44–46, and 153,600 environment steps. Both choose their checkpoint by hard-validation completion, with progress as the tie-breaker.
+
+```bash
+for seed in 44 45 46; do
+  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --checkpoint-start-prob 0.5 --seed "$seed" --timesteps 153600 --save-best \
+    --output "runs/checkpoint-starts-pilot/checkpoint-${seed}.zip"
+done
+```
+
+Replaying the solver verified 288 finishable checkpoints across the 96 training layouts. The selected policies played hard validation and 32 fresh hard layouts from seeds 4900–4931. The fresh layouts were verified distinct from the original study and earlier follow-ups.
+
+| Training starts | Hard validation completions | New-layout completions | New-layout mean progress | Mean spikes cleared |
+| --- | ---: | ---: | ---: | ---: |
+| Spawn only | 2/48 | 4/96 | 40.6% | 2.70 |
+| 50% checkpoint starts | 0/48 | 0/96 | 16.8% | 0.00 |
+
+All three mixed-start runs scored 17.1% on hard validation at each check, so the selector kept the first checkpoint in each run. Both the selected and final mixed-start checkpoints jumped immediately at spawn on every hard validation layout and cleared zero spikes. This fixed mixture underperformed spawn-only training on full attempts. The original test split was not evaluated. Checkpoints, logs, diagnostic layouts, evaluation results, and validation curves are under `runs/checkpoint-starts-pilot/`.
+
+### Follow-up: penalize premature opening jumps
+
+Use `--early-jump-penalty` to subtract a one-time reward on grounded jump commands before the first spike when the jump would descend too soon to clear its trailing edge. The calculation uses the discrete jump physics. The penalty applies during training only. Actions, observations, and terminal rewards stay the same.
+
+We added a 0.05 early-jump penalty to both the spawn-only and 50% checkpoint-start settings. Each condition uses the same direct-hard training layouts, normalized two-spike observations, 0.10 clearance shaping, seeds 44–46, and 153,600-step budget as its earlier control. We select checkpoints by hard-validation completion and mean progress.
+
+```bash
+for seed in 44 45 46; do
+  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --early-jump-penalty 0.05 --seed "$seed" --timesteps 153600 --save-best \
+    --output "runs/early-jump-pilot/spawn-${seed}.zip"
+  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --early-jump-penalty 0.05 --checkpoint-start-prob 0.5 --seed "$seed" \
+    --timesteps 153600 --save-best --output "runs/early-jump-pilot/mixed-${seed}.zip"
+done
+```
+
+Each selected checkpoint played hard validation and 32 fresh hard layouts with seeds 5000–5031, verified distinct from all study and earlier follow-up layouts. A jump at spawn is counted when the policy jumps on the first action.
+
+| Training condition | Hard validation completions | Fresh-layout completions | Fresh-layout mean progress | Fresh-layout spawn jumps |
+| --- | ---: | ---: | ---: | ---: |
+| Spawn only | 2/48 | 2/96 | 41.1% | 0/96 |
+| Spawn only + penalty | 2/48 | 2/96 | 42.0% | 0/96 |
+| 50% checkpoint starts | 0/48 | 0/96 | 16.9% | 96/96 |
+| 50% checkpoint starts + penalty | 0/48 | 0/96 | 16.9% | 96/96 |
+
+The penalty left completion unchanged and did not correct the immediate jumps of the mixed-start policies. The analysis uses the rerun after correcting trailing-edge rounding in the premature-jump check. The original test split was not evaluated. Checkpoints, logs, diagnostic layouts, the validation plot, and per-seed results are under `runs/early-jump-pilot/`.
+
 ## Implementation notes and limitations
 
 - The three-spike level and physics constants are provisional. The simulator is not intended as an exact reproduction of the original game.

@@ -98,6 +98,10 @@ class TrainingValidation(BaseCallback):
             strategy += " + recovery"
         elif getattr(self.model, "imitation_epochs", 0):
             strategy += " + imitation"
+        if getattr(self.model, "checkpoint_start_prob", 0):
+            strategy += " + checkpoint starts"
+        if getattr(self.model, "early_jump_penalty", 0):
+            strategy += " + early jump penalty"
         for difficulty, result in results.items():
             self.writer.writerow({
                 "timesteps": self.num_timesteps,
