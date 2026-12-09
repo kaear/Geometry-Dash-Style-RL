@@ -1,4 +1,4 @@
-"""Plot hard-validation learning curves from PPO training logs."""
+"""Plot hard-validation learning curves from training logs."""
 import argparse
 import csv
 from pathlib import Path
@@ -76,11 +76,16 @@ def main():
     for (strategy, reward_mode), by_seed in sorted(conditions.items()):
         runs = list(by_seed.values())
         seed_label = "1 seed" if len(runs) == 1 else f"{len(runs)} seeds"
-        label = f"{strategy.title()} + {reward_mode} ({seed_label})"
+        name = {"direct": "Direct PPO", "direct + DQN": "Direct DQN"}.get(strategy, strategy.title())
+        label = f"{name} + {reward_mode} ({seed_label})"
         linestyle = "--" if reward_mode == "shaped" else "-"
         color = "#196b8b" if strategy == "curriculum" else "#b34d37"
         if strategy.endswith(" + imitation"):
             color = "#28714a" if strategy.startswith("direct") else "#6953a0"
+        elif strategy.endswith(" + recovery"):
+            color = "#196b8b"
+        elif strategy == "direct + DQN":
+            color = "#6953a0"
         finals = []
         for axis, (metric, title) in zip(axes, metrics):
             finals.append(plot_metric(axis, steps, runs, metric, label, linestyle, color))
@@ -89,7 +94,7 @@ def main():
             axis.grid(axis="y", alpha=0.25)
         print(f"{label} | final completion {finals[0]:.1%} | final progress {finals[1]:.1%}")
 
-    figure.suptitle("PPO learning curves on hard validation levels")
+    figure.suptitle("Learning curves on hard validation levels")
     handles, labels = axes[0].get_legend_handles_labels()
     figure.legend(handles, labels, loc="outside lower center", ncols=2, frameon=False)
     args.output.parent.mkdir(parents=True, exist_ok=True)

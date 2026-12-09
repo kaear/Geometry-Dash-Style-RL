@@ -29,6 +29,8 @@ if __name__ == "__main__":
                         help="also save the checkpoint with the best hard-validation score")
     parser.add_argument("--imitation-epochs", type=int, default=0,
                         help="warm-start the policy from solver demonstrations before PPO")
+    parser.add_argument("--recovery-rounds", type=int, default=0,
+                        help="collect and learn from solver labels on states reached by the policy")
     parser.add_argument("--reward-mode", choices=REWARD_MODES, default="sparse")
     parser.add_argument("--shaping-coef", type=float, default=DEFAULT_SHAPING_COEF,
                         help="maximum shaping bonus per level")
@@ -50,6 +52,8 @@ if __name__ == "__main__":
     difficulty = "easy" if args.curriculum else args.difficulty
     if args.imitation_epochs < 0 or (args.imitation_epochs and not difficulty):
         parser.error("--imitation-epochs must be nonnegative and requires generated levels")
+    if args.recovery_rounds < 0 or (args.recovery_rounds and not args.imitation_epochs):
+        parser.error("--recovery-rounds must be nonnegative and requires --imitation-epochs")
     if args.save_best and not difficulty:
         parser.error("--save-best requires --curriculum or --difficulty")
     if args.output is None and (difficulty or args.reward_mode != "sparse"
@@ -73,7 +77,8 @@ if __name__ == "__main__":
     model.shaping_coef = args.shaping_coef
     if args.imitation_epochs:
         model.imitation_epochs = args.imitation_epochs
-        warm_start(model, env, args.imitation_epochs, args.seed)
+        model.recovery_rounds = args.recovery_rounds
+        warm_start(model, env, args.imitation_epochs, args.seed, args.recovery_rounds)
         imitation_checkpoint = output.with_suffix(".imitation.zip")
         model.save(imitation_checkpoint)
         print(f"Saved imitation-only checkpoint to {imitation_checkpoint}")

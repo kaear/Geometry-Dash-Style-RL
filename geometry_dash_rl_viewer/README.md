@@ -26,6 +26,7 @@ The environment is a lightweight **original Python simulator**, not a port of th
 | `smoke_test.py` | API validation and 20-episode random/heuristic baseline tests |
 | `levels.py` | Generate layouts, find feasible action sequences, and export split membership and obstacle coordinates |
 | `train_ppo.py` | Train PPO on the fixed level, one difficulty, or the curriculum and save a checkpoint |
+| `train_dqn.py` | Train DQN at one difficulty and select a checkpoint by hard validation |
 | `imitation.py` | Pretrain PPO's action policy on solver demonstrations from training layouts |
 | `training_validation.py` | Record validation results and advance the curriculum |
 | `plot_validation.py` | Plot hard validation completion and progress by training strategy and reward mode |
@@ -406,6 +407,59 @@ The selected checkpoints played the hard validation set and 32 fresh hard layout
 | Imitation followed by PPO | 3/48 | 0/96 | 43.2% | 3.08 |
 
 The warm-started PPO checkpoints went farther on the fresh layouts for all three seeds. Their selected checkpoints occurred at 122,880, 122,880, and 51,200 PPO steps, compared with 153,600, 153,600, and 143,360 for plain PPO. Completion on the fresh layouts remained zero across methods. The original test split was not evaluated. Checkpoints, logs, the validation plot, and per-seed results are under `runs/solver-imitation-pilot/`.
+
+### Follow-up: solver demonstrations from policy play
+
+With `--recovery-rounds`, the current imitation policy plays each training layout, and the solver labels the grounded states that still have a path to the finish. The solver starts from the agent's current position and remaining step budget. The policy's own actions determine which states it visits. Each round adds the solver labels to the original demonstrations and trains for 20 supervised epochs, sampling the original number of examples per epoch from the combined data. Validation and diagnostic layouts are used only for evaluation.
+
+The control trains for 160 supervised epochs on the original demonstrations. The recovery condition trains for 120 epochs on the same examples, then adds two 20-epoch recovery rounds. Both make the same number of supervised updates and train for 153,600 direct-hard PPO steps with seeds 44–46, normalized two-spike observations, and 0.10 clearance shaping. Recovery adds solver queries and policy play on training layouts.
+
+```bash
+for seed in 44 45 46; do
+  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --imitation-epochs 160 --seed "$seed" --timesteps 153600 --save-best \
+    --output "runs/recovery-imitation-pilot/replay-${seed}.zip"
+  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --imitation-epochs 120 --recovery-rounds 2 --seed "$seed" --timesteps 153600 --save-best \
+    --output "runs/recovery-imitation-pilot/recovery-${seed}.zip"
+done
+```
+
+The two recovery rounds collected 1,201–1,253 additional labels per seed. We evaluated the imitation-only checkpoint and the best PPO checkpoint from each run on hard validation and on 32 fresh hard layouts from seeds 4700–4731. The fresh layouts were verified distinct from the original study and all earlier follow-ups.
+
+| Demonstrations and training phase | Hard validation completions | New-layout completions | New-layout mean progress |
+| --- | ---: | ---: | ---: |
+| Original demonstrations, imitation only | 2/48 | 1/96 | 32.6% |
+| Recovery demonstrations, imitation only | 2/48 | 2/96 | 34.4% |
+| Original demonstrations, after PPO | 3/48 | 3/96 | 36.3% |
+| Recovery demonstrations, after PPO | 3/48 | 3/96 | 36.8% |
+
+Recovery gave a small gain before PPO. After fine-tuning, completion tied on validation and the fresh layouts, and mean fresh-layout progress differed by only 0.5 percentage points. The original test split was not evaluated. Checkpoints, logs, diagnostic layouts, validation curves, and per-seed results are under `runs/recovery-imitation-pilot/`.
+
+### Follow-up: DQN versus plain PPO
+
+The pilot compares DQN against the plain PPO runs from the solver-imitation pilot. Both train directly on the same hard layouts with normalized two-spike observations, a 0.10 clearance bonus budget, seeds 44–46, and 153,600 environment steps. Neither condition uses solver demonstrations. Both select a checkpoint every 10,240 steps by deterministic hard-validation completion, with mean progress as the tie-breaker.
+
+DQN uses two 64-unit hidden layers, a 100,000-transition replay buffer, 4,096 warm-up steps, and one gradient update per four environment steps. Its exploration probability decays from 1.0 to 0.05 during the first half of training.
+
+```bash
+for seed in 44 45 46; do
+  python train_dqn.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+    --seed "$seed" --timesteps 153600 --eval-every 10240 \
+    --output "runs/dqn-pilot/dqn-${seed}.zip"
+done
+python evaluate_policy.py --mode dqn --difficulty hard --split validation \
+  --model runs/dqn-pilot/dqn-44.best.zip
+```
+
+The selected checkpoints played hard validation and 32 fresh hard layouts from seeds 4800–4831. The fresh layouts were verified distinct from the original study and earlier follow-ups.
+
+| Algorithm | Hard validation completions | New-layout completions | New-layout mean progress | Mean spikes cleared |
+| --- | ---: | ---: | ---: | ---: |
+| Plain PPO | 2/48 | 5/96 | 40.8% | 3.30 |
+| DQN | 0/48 | 0/96 | 22.5% | 0.78 |
+
+All five fresh-layout PPO completions came from seed 45. PPO reached farther than DQN for each matched seed. At the final training step, all three DQN runs averaged 17.1% progress and cleared zero spikes on hard validation. Their selected checkpoints came earlier, at 10,240, 40,960, and 10,240 steps for seeds 44–46. These results apply to the DQN settings above. The original test split was not evaluated. Checkpoints, validation curves, diagnostic layouts, and per-seed results are under `runs/dqn-pilot/`.
 
 ## Implementation notes and limitations
 

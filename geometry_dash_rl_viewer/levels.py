@@ -38,13 +38,14 @@ class Level:
         return f"{self.difficulty}-{self.seed}"
 
 
-def find_solution(env):
-    """Return a legal action sequence, or None if the finish is unreachable."""
-    x = 0.0
-    initial = (0.0, 0.0)
+def find_solution(env, *, from_current=False):
+    """Find a legal route from spawn or the current live state without changing it."""
+    x, y, vy = (env.x, env.y, env.vy) if from_current else (0.0, 0.0, 0.0)
+    remaining_steps = env.max_steps - env.steps if from_current else env.max_steps
+    initial = (y, vy)
     reachable = {initial: None}
     history = []
-    for _ in range(env.max_steps):
+    for _ in range(remaining_steps):
         next_reachable = {}
         # At a given step x is identical for every path. Equal vertical states
         # have the same possible futures, so only one path to each is needed.

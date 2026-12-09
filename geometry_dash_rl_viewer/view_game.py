@@ -43,8 +43,8 @@ def choose_action(mode, env, observation, model, keys):
 
 def main():
     parser = argparse.ArgumentParser(description='Geometry Dash RL live viewer')
-    parser.add_argument('--mode', choices=['manual', 'random', 'heuristic', 'ppo'], default='manual')
-    parser.add_argument('--model', default='models/ppo_fixed_level_v2.zip')
+    parser.add_argument('--mode', choices=['manual', 'random', 'heuristic', 'ppo', 'dqn'], default='manual')
+    parser.add_argument('--model', type=Path)
     parser.add_argument('--fps', type=int, default=45, help='Simulation steps per second, 1-240')
     parser.add_argument('--reward-mode', choices=REWARD_MODES, default='sparse')
     parser.add_argument('--difficulty', choices=DIFFICULTIES)
@@ -62,11 +62,15 @@ def main():
     layout = generate_level(args.difficulty, args.level_seed) if args.difficulty else None
     hand = next((level for level in HAND_LEVELS if level.name == args.hand_level), None)
     model = None
-    if args.mode == 'ppo':
-        if not Path(args.model).exists():
-            parser.error(f'PPO checkpoint not found: {args.model}  (run python train_ppo.py first)')
-        from stable_baselines3 import PPO
-        model = PPO.load(args.model, device='cpu')
+    if args.mode in ('ppo', 'dqn'):
+        from evaluate_policy import MODEL_TYPES
+
+        if args.mode == 'dqn' and args.model is None:
+            parser.error('--mode dqn requires --model')
+        model_path = args.model or Path('models/ppo_fixed_level_v2.zip')
+        if not model_path.is_file():
+            parser.error(f'checkpoint not found: {model_path}')
+        model = MODEL_TYPES[args.mode].load(model_path, device='cpu')
     env = GeometryDashEnv(
         reward_mode=args.reward_mode, obstacles=hand.obstacles if hand else (layout.obstacles if layout else None),
         distance_mode=getattr(model, "distance_mode", "normalized"),

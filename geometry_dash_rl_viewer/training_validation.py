@@ -43,7 +43,7 @@ class TrainingValidation(BaseCallback):
                                               progress_coef=env.progress_coef)
 
     def _on_rollout_start(self):
-        # PPO has finished updating on the preceding rollout at this point.
+        # The agent has finished updating on the preceding rollout at this point.
         if self.num_timesteps and self.num_timesteps % self.every == 0:
             self._validate(allow_advance=True)
         elif self.num_timesteps in self.schedule:
@@ -92,7 +92,11 @@ class TrainingValidation(BaseCallback):
                 self._advance(next_stage)
 
         strategy = self.strategy
-        if getattr(self.model, "imitation_epochs", 0):
+        if getattr(self.model, "algorithm", "ppo") == "dqn":
+            strategy += " + DQN"
+        elif getattr(self.model, "recovery_rounds", 0):
+            strategy += " + recovery"
+        elif getattr(self.model, "imitation_epochs", 0):
             strategy += " + imitation"
         for difficulty, result in results.items():
             self.writer.writerow({
