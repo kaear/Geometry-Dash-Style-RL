@@ -34,6 +34,8 @@ The environment is a lightweight **original Python simulator**, not a port of th
 | `run_experiment.py` | Run the matched PPO study and evaluate its final checkpoints |
 | `evaluate_policy.py` | Report completion, collisions, progress, and return for random, heuristic, or PPO play on the fixed level or a generated split |
 | `view_game.py` | Pygame viewer with manual, random, heuristic, and PPO modes |
+| `hand_levels.py` | Nine hand-designed test layouts for specific failure modes, checked for feasibility |
+| `analyze_shaping.py` | Compare each shaped-reward run with its sparse partner at the same seed and plot the differences |
 | `requirements.txt` | Python dependencies |
 
 ## Installation
