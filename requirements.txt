@@ -3,3 +3,5 @@ stable-baselines3>=2.3,<3
 numpy>=1.26
 matplotlib>=3.8
 pygame>=2.6,<3
+pandas>=2.0
+ipykernel>=6

@@ -1,4 +1,6 @@
-# Geometry Dash RL
+# Geometry Dash RL: experiment log
+
+> Detailed development and experiment notes. All commands run from the repository root (scripts are in `src/`). See the top-level `README.md` for the file list.
 
 A simplified **Geometry Dash-inspired game environment** for a CS 175 reinforcement learning project. The goal is to investigate how **curriculum learning** and **reward shaping** affect an agent's ability to learn jump timing and complete unseen levels.
 
@@ -55,7 +57,7 @@ On Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1
 ### Check the environment and baseline agents
 
 ```bash
-python smoke_test.py
+python src/smoke_test.py
 ```
 
 This validates the Gymnasium interface and runs 20 episodes each with random and heuristic actions.
@@ -63,7 +65,7 @@ This validates the Gymnasium interface and runs 20 episodes each with random and
 ### Play manually
 
 ```bash
-python view_game.py --mode manual
+python src/view_game.py --mode manual
 ```
 
 Press **Space** or **Up Arrow** to jump. Other controls: **R** to restart, **P** to pause/resume, and **Esc** to close.
@@ -71,14 +73,14 @@ Press **Space** or **Up Arrow** to jump. Other controls: **R** to restart, **P**
 ### Watch baseline agents
 
 ```bash
-python view_game.py --mode random
-python view_game.py --mode heuristic
+python src/view_game.py --mode random
+python src/view_game.py --mode heuristic
 ```
 
 ### Train PPO
 
 ```bash
-python train_ppo.py
+python src/train_ppo.py
 ```
 
 The training script defaults to seed 42 and requests 50,000 environment steps. PPO collects full rollouts, so this run collects 51,200 steps. Training uses **sparse rewards** on the fixed level and saves the seven-feature policy to `models/ppo_fixed_level_v2.zip`. Use `--timesteps`, `--seed`, and `--output` to configure the run.
@@ -86,9 +88,9 @@ The training script defaults to seed 42 and requests 50,000 environment steps. P
 ### Evaluate on the fixed level
 
 ```bash
-python evaluate_policy.py --mode random
-python evaluate_policy.py --mode heuristic
-python evaluate_policy.py --mode ppo
+python src/evaluate_policy.py --mode random
+python src/evaluate_policy.py --mode heuristic
+python src/evaluate_policy.py --mode ppo
 ```
 
 The random baseline defaults to 20 attempts with a seeded action sampler. The heuristic and PPO default to one attempt because their actions and the fixed layout are deterministic. Use `--stochastic` to sample PPO actions over 20 attempts by default. The evaluator also accepts `--episodes`, `--seed`, `--reward-mode`, and `--model`.
@@ -96,10 +98,10 @@ The random baseline defaults to 20 attempts with a seeded action sampler. The he
 ### Watch the PPO agent
 
 ```bash
-python view_game.py --mode ppo
+python src/view_game.py --mode ppo
 ```
 
-To slow playback, add `--fps 20`. The viewer uses the same simulator as training. Train the current checkpoint locally before running PPO mode. The tracked `models/ppo_fixed_level.zip` is a legacy nine-feature checkpoint that requires the older simulator.
+To slow playback, add `--fps 20`. The viewer uses the same simulator as training. Train the current checkpoint locally before running PPO mode.
 
 ## Initial tests
 
@@ -114,7 +116,7 @@ Headless evaluation on the fixed level with sparse rewards:
 | PPO, deterministic (151,552 steps) | 0 / 1 (0%) | 51.0% |
 | PPO, sampled (151,552 steps) | 5 / 20 (25%) | 72.7% |
 
-Both PPO runs used training seed 42. The deterministic policies collided at the second spike. The longer run used `python train_ppo.py --timesteps 150000 --output models/ppo_fixed_level_150k.zip`. Sampled evaluations used action seed 1000. These runs check behavior on the training layout. Generalization requires the planned held-out levels.
+Both PPO runs used training seed 42. The deterministic policies collided at the second spike. The longer run used `python src/train_ppo.py --timesteps 150000 --output models/ppo_fixed_level_150k.zip`. Sampled evaluations used action seed 1000. These runs check behavior on the training layout. Generalization requires the planned held-out levels.
 
 ## Generated levels
 
@@ -129,10 +131,10 @@ Seed ranges apply separately to each difficulty. Training samples from only the 
 | Test | 3000–3031 | 32 |
 
 ```bash
-python levels.py level_splits.json
-python view_game.py --mode manual --difficulty hard --level-seed 1000
-python train_ppo.py --difficulty hard --output models/ppo_hard_sparse.zip
-python evaluate_policy.py --mode ppo --difficulty hard --split validation --model models/ppo_hard_sparse.zip
+python src/levels.py level_splits.json
+python src/view_game.py --mode manual --difficulty hard --level-seed 1000
+python src/train_ppo.py --difficulty hard --output models/ppo_hard_sparse.zip
+python src/evaluate_policy.py --mode ppo --difficulty hard --split validation --model models/ppo_hard_sparse.zip
 ```
 
 The export checks that all 240 layouts are distinct and records the actual obstacles. Archive the export with the experiment results. Use validation for development and reserve the test split for the final comparison. For the shaped-reward direct baseline, run training with `--reward-mode shaped` and a different output path.
@@ -142,15 +144,15 @@ The export checks that all 240 layouts are distinct and records the actual obsta
 1. Run a short curriculum smoke check.
 
    ```bash
-   python train_ppo.py --curriculum --timesteps 4096 --eval-every 2048 --output models/curriculum_smoke.zip
+   python src/train_ppo.py --curriculum --timesteps 4096 --eval-every 2048 --output models/curriculum_smoke.zip
    ```
 
 2. Open `models/curriculum_smoke.validation.csv`. At each check, PPO plays the current difficulty's 16 validation layouts with deterministic actions. A score of at least 13/16 moves training from easy to medium or medium to hard. The new difficulty starts at the next episode reset, and the PPO policy and optimizer carry over. If the agent stays below the threshold, it continues at the same difficulty until the budget is exhausted.
 3. Compare a curriculum run with a direct hard run using the same seed, budget, and validation interval. Repeat with `--reward-mode shaped` and new output paths for the other two conditions.
 
    ```bash
-   python train_ppo.py --curriculum --timesteps 51200 --seed 42 --output models/curriculum_sparse_42.zip
-   python train_ppo.py --difficulty hard --timesteps 51200 --seed 42 --output models/direct_sparse_42.zip
+   python src/train_ppo.py --curriculum --timesteps 51200 --seed 42 --output models/curriculum_sparse_42.zip
+   python src/train_ppo.py --difficulty hard --timesteps 51200 --seed 42 --output models/direct_sparse_42.zip
    ```
 
 Both modes log hard validation results for a common learning curve. For curriculum advancement, only the current difficulty's results count. Each CSV includes the training and validation difficulties, the difficulty selected for future resets, completions, collisions, mean progress, mean return, and actual training steps. The default interval is 10,240 steps, and an evaluation always runs after the final PPO update. PPO collects full 2,048-step rollouts. Choose a multiple of 2,048 for an exact budget. Validation interactions do not count toward training. The example budgets exercise the workflow and have yet to be selected for the final study.
@@ -158,7 +160,7 @@ Both modes log hard validation results for a common learning curve. For curricul
 To compare logs from a set of matched runs, pass their CSVs to the plotter:
 
 ```bash
-python plot_validation.py --output runs/hard-validation.png models/curriculum_sparse_42.validation.csv models/direct_sparse_42.validation.csv
+python src/plot_validation.py --output runs/hard-validation.png models/curriculum_sparse_42.validation.csv models/direct_sparse_42.validation.csv
 ```
 
 The plot averages results across training seeds within each strategy and reward setting. Shading shows one sample standard deviation when a setting has multiple seeds. Use separate figures for runs with different budgets or validation schedules.
@@ -202,7 +204,7 @@ The follow-up pilot artifacts are under `runs/validation-pilot-512000-seed43/`. 
 From this directory with the virtual environment active, launch the full training batch:
 
 ```bash
-python run_experiment.py train --output-dir runs/final-study
+python src/run_experiment.py train --output-dir runs/final-study
 ```
 
 The defaults are **512,000 training steps**, validation every **10,240 steps**, and seeds **44, 45, 46** for each of the four conditions. The runner saves all 12 final checkpoints, their training and validation logs, the study settings, the exported level layouts, and the shared hard-validation learning curves. If interrupted, rerun the same command to skip completed runs and restart the unfinished run. Use a new output directory to change the settings.
@@ -210,7 +212,7 @@ The defaults are **512,000 training steps**, validation every **10,240 steps**, 
 Once training is complete and the settings are locked, evaluate the final checkpoints and baselines:
 
 ```bash
-python run_experiment.py evaluate --output-dir runs/final-study --split test
+python src/run_experiment.py evaluate --output-dir runs/final-study --split test
 ```
 
 Each policy plays the same **32 archived hard test layouts**. PPO uses deterministic actions and the random baseline uses action seed 1000. The per-run CSV records completion, collisions, progress, common sparse evaluation return, and curriculum advancement steps. The summary CSV reports mean completion and progress and their sample standard deviations across seeds. Training only evaluates validation levels.
@@ -218,8 +220,8 @@ Each policy plays the same **32 archived hard test layouts**. PPO uses determini
 To verify the complete workflow quickly, use a separate directory and the validation split:
 
 ```bash
-python run_experiment.py train --output-dir runs/study-smoke --timesteps 2048 --eval-every 2048 --seeds 44
-python run_experiment.py evaluate --output-dir runs/study-smoke --split validation
+python src/run_experiment.py train --output-dir runs/study-smoke --timesteps 2048 --eval-every 2048 --seeds 44
+python src/run_experiment.py evaluate --output-dir runs/study-smoke --split validation
 ```
 
 ### Final results
@@ -248,8 +250,8 @@ The final curriculum + shaped policy for seed 46 hit the first spike on 13 of th
 Use `--save-best` in generated-level training to save an additional `.best.zip` checkpoint. It ranks checkpoints by hard-validation completion rate first and mean progress second. Exact ties keep the earlier checkpoint. The usual output still stores the final trained policy.
 
 ```bash
-python train_ppo.py --curriculum --reward-mode shaped --seed 46 --timesteps 512000 --save-best --output runs/checkpoint-followup/curriculum-shaped-46.zip
-python evaluate_policy.py --mode ppo --difficulty hard --split validation --model runs/checkpoint-followup/curriculum-shaped-46.best.zip
+python src/train_ppo.py --curriculum --reward-mode shaped --seed 46 --timesteps 512000 --save-best --output runs/checkpoint-followup/curriculum-shaped-46.zip
+python src/evaluate_policy.py --mode ppo --difficulty hard --split validation --model runs/checkpoint-followup/curriculum-shaped-46.best.zip
 ```
 
 The rerun selected the 245,760-step checkpoint. We compared it with the final 512,000-step checkpoint on the selection set and on 32 new hard layouts generated with seeds 4000–4031. We checked that the new layouts were distinct from one another and from all original study layouts.
@@ -270,7 +272,7 @@ The pilot compares the two formats with shaped rewards and curriculum training, 
 ```bash
 for distance_mode in normalized steps; do
   for seed in 44 45 46; do
-    python train_ppo.py --curriculum --reward-mode shaped --distance-mode "$distance_mode" \
+    python src/train_ppo.py --curriculum --reward-mode shaped --distance-mode "$distance_mode" \
       --seed "$seed" --timesteps 307200 --eval-every 10240 --save-best \
       --output "runs/distance-scaling-pilot/${distance_mode}-${seed}.zip"
   done
@@ -294,7 +296,7 @@ This pilot schedules medium at 51,200 steps and hard at 153,600, about halfway t
 
 ```bash
 for seed in 44 45 46; do
-  python train_ppo.py --curriculum --curriculum-steps 51200 153600 \
+  python src/train_ppo.py --curriculum --curriculum-steps 51200 153600 \
     --reward-mode shaped --seed "$seed" --timesteps 307200 --eval-every 10240 \
     --save-best --output "runs/fixed-curriculum-pilot/fixed-${seed}.zip"
 done
@@ -321,7 +323,7 @@ The pilot compares screen observations against the local, normalized-distance ru
 
 ```bash
 for seed in 44 45 46; do
-  python train_ppo.py --curriculum --observation-mode screen --reward-mode shaped \
+  python src/train_ppo.py --curriculum --observation-mode screen --reward-mode shaped \
     --seed "$seed" --timesteps 307200 --eval-every 10240 --save-best \
     --output "runs/screen-observation-pilot/screen-${seed}.zip"
 done
@@ -344,7 +346,7 @@ The comparison uses the same seeds (44–46), normalized distances, shaped rewar
 
 ```bash
 for seed in 44 45 46; do
-  python train_ppo.py --curriculum --observation-mode four-spikes --reward-mode shaped \
+  python src/train_ppo.py --curriculum --observation-mode four-spikes --reward-mode shaped \
     --seed "$seed" --timesteps 307200 --eval-every 10240 --save-best \
     --output "runs/four-spike-pilot/four-spikes-${seed}.zip"
 done
@@ -368,7 +370,7 @@ The pilot gives both modes a shaping budget of 0.10 per level. It uses normalize
 ```bash
 for reward_mode in shaped clearance; do
   for seed in 44 45 46; do
-    python train_ppo.py --curriculum --reward-mode "$reward_mode" --shaping-coef 0.10 \
+    python src/train_ppo.py --curriculum --reward-mode "$reward_mode" --shaping-coef 0.10 \
       --seed "$seed" --timesteps 307200 --eval-every 10240 --save-best \
       --output "runs/clearance-reward-pilot/${reward_mode}-${seed}.zip"
   done
@@ -392,10 +394,10 @@ This pilot compares plain direct-hard PPO with a solver warm start of 120 superv
 
 ```bash
 for seed in 44 45 46; do
-  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --seed "$seed" --timesteps 153600 --save-best \
     --output "runs/solver-imitation-pilot/plain-${seed}.zip"
-  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --imitation-epochs 120 --seed "$seed" --timesteps 153600 --save-best \
     --output "runs/solver-imitation-pilot/imitation-${seed}.zip"
 done
@@ -419,10 +421,10 @@ The control trains for 160 supervised epochs on the original demonstrations. The
 
 ```bash
 for seed in 44 45 46; do
-  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --imitation-epochs 160 --seed "$seed" --timesteps 153600 --save-best \
     --output "runs/recovery-imitation-pilot/replay-${seed}.zip"
-  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --imitation-epochs 120 --recovery-rounds 2 --seed "$seed" --timesteps 153600 --save-best \
     --output "runs/recovery-imitation-pilot/recovery-${seed}.zip"
 done
@@ -447,11 +449,11 @@ DQN uses two 64-unit hidden layers, a 100,000-transition replay buffer, 4,096 wa
 
 ```bash
 for seed in 44 45 46; do
-  python train_dqn.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_dqn.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --seed "$seed" --timesteps 153600 --eval-every 10240 \
     --output "runs/dqn-pilot/dqn-${seed}.zip"
 done
-python evaluate_policy.py --mode dqn --difficulty hard --split validation \
+python src/evaluate_policy.py --mode dqn --difficulty hard --split validation \
   --model runs/dqn-pilot/dqn-44.best.zip
 ```
 
@@ -472,7 +474,7 @@ The pilot compares a 0.5 probability of a checkpoint start with the spawn-only P
 
 ```bash
 for seed in 44 45 46; do
-  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --checkpoint-start-prob 0.5 --seed "$seed" --timesteps 153600 --save-best \
     --output "runs/checkpoint-starts-pilot/checkpoint-${seed}.zip"
 done
@@ -495,10 +497,10 @@ We added a 0.05 early-jump penalty to both the spawn-only and 50% checkpoint-sta
 
 ```bash
 for seed in 44 45 46; do
-  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --early-jump-penalty 0.05 --seed "$seed" --timesteps 153600 --save-best \
     --output "runs/early-jump-pilot/spawn-${seed}.zip"
-  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --early-jump-penalty 0.05 --checkpoint-start-prob 0.5 --seed "$seed" \
     --timesteps 153600 --save-best --output "runs/early-jump-pilot/mixed-${seed}.zip"
 done
@@ -530,8 +532,8 @@ We tried wait checks of one to five frames on the 16 hard validation layouts. On
 The timing controller performed better on these layouts using the two-spike view and known simulator dynamics. It only plans through the observed obstacles, so it can finish a planned jump too late to handle a spike that enters view during the jump. The original test split was not evaluated. Diagnostic layouts and results are under `runs/timing-controller-pilot/`.
 
 ```bash
-python evaluate_policy.py --mode timing --difficulty hard --split validation
-python view_game.py --mode timing --difficulty hard --level-seed 1000
+python src/evaluate_policy.py --mode timing --difficulty hard --split validation
+python src/view_game.py --mode timing --difficulty hard --level-seed 1000
 ```
 
 ### Follow-up: practice jump timing past the first spike
@@ -539,7 +541,7 @@ python view_game.py --mode timing --difficulty hard --level-seed 1000
 The viewer uses deterministic actions by default. With a generated layout, **R** repeats that layout and **N** loads the next seed. Add `--sample-actions` in PPO or DQN mode to use the learned agent's exploration policy during playback:
 
 ```bash
-python view_game.py --mode ppo --difficulty hard --level-seed 1000 --sample-actions \
+python src/view_game.py --mode ppo --difficulty hard --level-seed 1000 --sample-actions \
   --model runs/late-timing-pilot/late-44.best.zip
 ```
 
@@ -549,7 +551,7 @@ The control is the original solver imitation pilot. Both warm starts use 120 sup
 
 ```bash
 for seed in 44 45 46; do
-  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --imitation-epochs 120 --late-timing-demo --seed "$seed" --timesteps 153600 --save-best \
     --output "runs/late-timing-pilot/late-${seed}.zip"
 done
@@ -574,7 +576,7 @@ The pilot switched to seven spikes at 40,960 steps and full courses at 81,920. I
 
 ```bash
 for seed in 44 45 46; do
-  python train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
+  python src/train_ppo.py --difficulty hard --reward-mode clearance --shaping-coef 0.10 \
     --length-curriculum-steps 40960 81920 --seed "$seed" --timesteps 153600 --save-best \
     --output "runs/course-length-pilot/length-${seed}.zip"
 done

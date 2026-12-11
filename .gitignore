@@ -2,15 +2,20 @@
 **/.venv*/
 **/__pycache__/
 *.py[cod]
+.ipynb_checkpoints/
 
 # macOS
 .DS_Store
 
-# Training outputs
-models/
+# Training outputs (the 12 final-study policies in models/final-study/ are kept)
+models/*
+!models/final-study/
+!models/ppo_fixed_level_v2.zip
 logs/
 runs/
 tensorboard/
+figures/
+demo/
 
 # Editor settings
 .vscode/
